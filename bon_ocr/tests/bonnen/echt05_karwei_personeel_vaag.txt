@@ -1,0 +1,31 @@
+KAR
+WEI
+Testweg 3   1234 PZ PROEFDORP
++31 00 0000000
+Leveringsbon 26120700000000000000
+J. Jansen   KLANT   1000000
+Voorbeeldstraat 1
+1234AB Proefdorp
+BTW-nunner
+K1antenkaart: 1234XXXXXXX00
+AANT OMSCHRIJUING   PRIJS   BEDRAG BTU
+12 NOMIX BETON   BEAMIX 125 20KG
+10,19   122,28
+Nettoprijs   10,19   122,28
+Subtotaal:   122,28
+15,00€ Korting personeei   -18,34
+12 Totaal   103,94
+Naestro   103,94
+POI:   10000000
+KLANTTICKET
+Terninal:   000000
+Merchant:   100000
+Periode:   0000
+Transactie:   1000000
+PAR:   10000AAAAAA0AA00A0AAA000A0A0
+Haestro (A0000000000000)
+MAESTRO
+Kaart:   XXXX XXXX XXXX XXX0 000
+Kaartserienunner:   0
+BETALING
+Datun: 07/12/2026 10:27

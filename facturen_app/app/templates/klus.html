@@ -1140,6 +1140,21 @@
       <div class="materiaal-rijen" id="inkoop-materialen">
         {#- Lege start; rijen komen via + Materiaal. -#}
       </div>
+      {#- Ook een bon die je zelf invoert kan personeelskorting hebben. -#}
+      {% set geen_pk = none %}
+      <div class="fields personeelskorting" id="inkoop-personeelskorting"{{ ' hidden' if not geen_pk }} data-pk-veld>
+      <div class="field{{ ' veld-zeker' if geen_pk }}">
+        <label for="inkoop-personeelskorting-invoer">Personeelskorting (%)</label>
+        <input type="text" inputmode="decimal" id="inkoop-personeelskorting-invoer" name="personeelskorting"
+               placeholder="Geen" data-personeelskorting
+               value="{{ (geen_pk|int if geen_pk == geen_pk|int else geen_pk) if geen_pk }}">
+        <p class="hint">Gaat bij bewaren van de prijs van elk materiaal af. Geen minregel nodig.</p>
+      </div>
+    </div>
+    {#- Zelf invullen kan altijd: de lezer mist hem op een vaag gedrukte bon. -#}
+    <button type="button" class="btn btn-text pk-knop" data-pk-open="inkoop-personeelskorting"
+            {{ 'hidden' if geen_pk }}>+ Personeelskorting</button>
+    <noscript><style>#inkoop-personeelskorting[hidden] { display: block; } [data-pk-open] { display: none; }</style></noscript>
       <div class="uploadregel" style="margin-top:10px">
         <input type="file" name="bijlage" multiple accept="image/*,.pdf,.heic" hidden
                id="bon-bestanden" aria-label="Bestand bij de bon">
@@ -1207,7 +1222,9 @@
                        value="{{ '%g'|format(m.aantal or 1) }}"></div>
               <div class="field"><label for="mat-prijs-{{ m.id }}">Prijs</label>
                 <input type="number" step="any" id="mat-prijs-{{ m.id }}" name="materiaal_prijs"
-                       value="{{ '%.2f'|format(m.prijs or 0) }}"></div>
+                       {#- Niet afronden: na personeelskorting kan een stukprijs vier
+                           decimalen hebben, en opslaan zou er dan een cent af halen. -#}
+                       value="{{ tekst_van_getal(m.prijs or 0) }}"></div>
             </div>
             {% endfor %}
           </div>

@@ -51,7 +51,7 @@ from werkzeug.utils import secure_filename
 # Versie van de app; staat onderaan elke pagina zodat je kunt zien wat er draait.
 # Hoort gelijk te lopen met de version in config.yaml. Draait de app in Home
 # Assistant, dan wint wat de Supervisor zegt dat hij heeft geïnstalleerd.
-VERSIE = os.environ.get("ADDON_VERSION") or "2.11.2"
+VERSIE = os.environ.get("ADDON_VERSION") or "2.11.3"
 
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 DB_PATH = os.path.join(DATA_DIR, "facturen.db")
@@ -5222,7 +5222,9 @@ def inkoop_erbij(klus_id):
         (klus_id, omschrijving, bedrag, vandaag().isoformat()),
     ).lastrowid
 
-    _bewaar_materialen(conn, inkoop_id)
+    # Net als bij Scan als bon: de korting gaat van de prijs van elk materiaal.
+    _bewaar_materialen(conn, inkoop_id,
+                       _lees_bedrag(request.form.get("personeelskorting")))
     herreken_bon(conn, inkoop_id)
 
     erbij, geweigerd = bewaar_bestanden(
@@ -6618,6 +6620,18 @@ def met_personeelskorting(materialen, procent):
     if verschil and enkel:
         duurste = max(enkel, key=lambda m: m["stukprijs"])
         duurste["stukprijs"] = rond_centen(als_decimal(duurste["stukprijs"]) + als_decimal(verschil))
+    elif verschil:
+        # Geen product van één stuk (12 zakken beton à 10,19 met 15% eraf):
+        # 12 × 8,66 is 103,92 terwijl er 103,94 betaald is. Dan krijgt het
+        # grootste artikel een stukprijs in vier decimalen (8,6617), zodat zijn
+        # regel op de cent klopt. Op papier staat 8,66; het bedrag is goed.
+        grootste = max(uit, key=lambda m: rond_centen(
+            als_decimal(m["aantal"]) * als_decimal(m["stukprijs"])))
+        aantal = als_decimal(grootste["aantal"])
+        doel = als_decimal(rond_centen(aantal * als_decimal(grootste["stukprijs"])
+                                       + als_decimal(verschil)))
+        grootste["stukprijs"] = float((doel / aantal).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP))
     return uit
 
 

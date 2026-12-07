@@ -267,3 +267,40 @@ def test_de_log_houdt_het_totaal_op_de_bon(client, post, db, lezer):
     os.remove(facturen.CORRECTIE_LOG)
     assert regel["bewaard"]["bedrag"] == 19.87
     assert db.execute("SELECT bedrag FROM inkopen").fetchone()[0] == 21.0
+
+
+# --- Personeelskorting bij een bon die je zelf invoert (2.11.3) -------------
+
+def test_een_nieuwe_bon_bij_de_klus_heeft_een_knop_voor_personeelskorting(client, klus_id):
+    pagina = client.get(f"/klus/{klus_id}").data.decode()
+    assert 'data-pk-open="inkoop-personeelskorting"' in pagina
+    assert 'id="inkoop-personeelskorting" hidden' in pagina
+
+
+def test_een_nieuwe_bon_bij_de_klus_rekent_de_personeelskorting(client, db, klus_id):
+    client.post(f"/klus/{klus_id}/inkoop", data=MultiDict([
+        ("csrf_token", "test-token"), ("omschrijving", "Karwei"), ("bedrag", ""),
+        ("personeelskorting", "15"),
+        ("materiaal_omschrijving", "NOMIX BETON"), ("materiaal_aantal", "12"),
+        ("materiaal_prijs", "10,19"),
+    ]))
+    inkoop_id = db.execute("SELECT id FROM inkopen").fetchone()[0]
+    assert _materialen(db, inkoop_id)[0]["prijs"] == 8.6617
+    assert _bedrag(db, inkoop_id) == 103.94
+
+
+def test_zonder_personeelskorting_blijven_de_prijzen(client, db, klus_id):
+    inkoop_id = _bon_met_materialen(client, db, klus_id)
+    assert [m["prijs"] for m in _materialen(db, inkoop_id)] == [12.5, 8.0]
+
+
+def test_het_bewerkformulier_rondt_een_stukprijs_niet_af(client, db, klus_id):
+    """Opslaan zonder iets te wijzigen mag er geen twee cent af halen."""
+    client.post(f"/klus/{klus_id}/inkoop", data=MultiDict([
+        ("csrf_token", "test-token"), ("omschrijving", "Karwei"), ("bedrag", ""),
+        ("personeelskorting", "15"),
+        ("materiaal_omschrijving", "NOMIX BETON"), ("materiaal_aantal", "12"),
+        ("materiaal_prijs", "10,19"),
+    ]))
+    pagina = client.get(f"/klus/{klus_id}").data.decode()
+    assert 'value="8.6617"' in pagina

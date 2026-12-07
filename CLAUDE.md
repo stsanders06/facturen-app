@@ -82,7 +82,7 @@ Assistant: daar hoort alleen het standaardnetwerk te gelden.
   commentaar houden.
 - **Meldingen aan de gebruiker zijn gewone taal.** "De mailserver weigert je
   gebruikersnaam of wachtwoord", niet "SMTP authentication failed".
-- **Elke wijziging krijgt tests.** Er staan er nu 1646.
+- **Elke wijziging krijgt tests.** Er staan er nu 1674.
 
 ### Taken horen bij de klus
 
@@ -237,6 +237,13 @@ Hieronder alleen wat je tijdens het werken moet weten.
   staan meer datums op een bon dan alleen die van de aankoop. Zulke gevallen horen
   als fixture in `bon_ocr/tests/bonnen/echt*`, mét de leesfouten erin, en met de
   naam, het adres en de kaartnummers vervangen.
+- **Letters die de OCR verwisselt tellen als gelijk** (2.11.3): `_lijkt_op` trekt
+  m/n, u/v, l/i/1 en o/0 eerst gelijk (`_OCR_GELIJK`), gemeten op echte
+  Karwei-bonnen ('Datun', 'ONSCHRIJUING', 'personeei'). Zoek je een woord op een
+  bon, gebruik dan altijd `_lijkt_op`, nooit `in`. Het totaal zoekt pas gelijkend
+  als er letterlijk niets gevonden is: 'Subtoteal' lijkt ook op 'totaal'. Een
+  percentage (personeelskorting) telt alleen als de som klopt, niet op het
+  %-teken, dat werd op echt05 een euroteken.
 - **Geen taalmodel.** Gemeten en afgevallen: RapidOCR met Qwen2.5-3B haalde 0 van
   de 6 in 38 s en 2,5 GB, Qwen3-VL 2B idem in 33 s en 3,9 GB, tegen 5 van de 6 in
   ongeveer een seconde met regels. Kleinere modellen lossen dat niet op: ze

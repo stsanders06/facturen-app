@@ -538,3 +538,99 @@ def test_een_getal_in_de_uitvoering_maakt_een_factuurregel_niet_onzeker():
     assert "(1.50)" in uit["regels"][0]["omschrijving"]
     assert "_nagerekend" not in uit["regels"][0]
     assert "regels" not in uit["onzeker"]
+
+
+# --- Een vaag gedrukte bon (2.11.3) ------------------------------------------
+# Op een echte Karwei-bon van 7 december las de OCR '15,00€ Korting personeei':
+# het %-teken werd een euroteken en de l van personeel een i. De parser zocht
+# letterlijk naar 'personeel' en een %-teken, en vond dus geen personeelskorting.
+# echt05 is die bon, geanonimiseerd; de bovenste regel ('KAR') stond in de
+# aangeleverde foto achter de statusbalk van de telefoon en is erbij gezet.
+
+def _vage_bon(personeel="15,00€ Korting personeei", netto="Nettoprijs",
+              totaal="Totaal", kop="AANT OMSCHRIJUING   PRIJS   BEDRAG BTU"):
+    return ("KAR\nWEI\nTestweg 3   1234 PZ PROEFDORP\n"
+            f"{kop}\n"
+            "12 NOMIX BETON   BEAMIX 125 20KG\n"
+            "10,19   122,28\n"
+            f"{netto}   10,19   122,28\n"
+            "Subtotaal:   122,28\n"
+            f"{personeel}   -18,34\n"
+            f"12 {totaal}   103,94\n"
+            "Maestro   103,94\n"
+            "Datun: 07/12/2026 10:27\n")
+
+
+def test_de_vage_bon_heeft_vijftien_procent_personeelskorting():
+    uit, goed = _lees("echt05_karwei_personeel_vaag")
+    assert uit["personeelskorting"] == goed["personeelskorting"] == 15.0
+    assert uit["korting"] == -18.34
+
+
+@pytest.mark.parametrize("regel", [
+    "15,00% Korting personeel",
+    "15,00€ Korting personeei",   # zoals op de echte bon
+    "15,008 Korting personeei",   # %-teken als 8
+    "15,00& Korting personee1",
+    "15% Korting personeel",
+])
+def test_personeelskorting_ondanks_leesfouten(regel):
+    assert lees_bon(_vage_bon(personeel=regel))["personeelskorting"] == 15.0
+
+
+@pytest.mark.parametrize("regel", [
+    "16,00% Korting personeel",   # klopt niet met 18,34 op 122,28
+    "15,00% Korting verhuisactie",
+    "Korting personeel",          # geen percentage
+])
+def test_een_percentage_dat_niet_klopt_wordt_geen_personeelskorting(regel):
+    """Het percentage telt alleen als de som klopt: een verkeerd gelezen getal
+    wordt nooit stil een verkeerd percentage."""
+    assert lees_bon(_vage_bon(personeel=regel))["personeelskorting"] is None
+
+
+def test_een_verhaspelde_nettoprijs_maakt_de_bon_niet_dubbel():
+    uit = lees_bon(_vage_bon(netto="Ncttoprijs"))
+    assert [r["regelbedrag"] for r in uit["regels"]] == [122.28]
+    assert "regels" not in uit["onzeker"]
+
+
+def test_een_verhaspelde_korting_wordt_gevonden():
+    uit = lees_bon(_vage_bon(personeel="15,00% Kortlng personeel"))
+    assert uit["korting"] == -18.34
+    assert uit["personeelskorting"] == 15.0
+
+
+@pytest.mark.parametrize("totaal", ["Totaa1", "Totaai", "T0taal"])
+def test_een_verhaspeld_totaal_wordt_gevonden(totaal):
+    uit = lees_bon(_vage_bon(totaal=totaal))
+    assert uit["totaal"] == 103.94
+    assert "totaal" not in uit["onzeker"]
+
+
+def test_een_subtotaal_wordt_nooit_het_totaal():
+    """De terugval zoekt gelijkend naar 'totaal'; 'Subtoteal' lijkt daar ook op."""
+    uit = lees_bon(_vage_bon(totaal="Eindbedrag"))
+    assert uit["totaal"] != 122.28
+
+
+def test_een_verhaspelde_aanbieding_wordt_niet_dubbel_afgetrokken():
+    uit = lees_bon("KAR\nWEI\n"
+                   "1 FL CR MU METALLICS\n"
+                   "44,49   44,49   1\n"
+                   "Aanbiedlng t/m 16-08-2026   -13,35   -13,35\n"
+                   "Nettoprijs   31,14   31,14\n"
+                   "Subtotaal:   31,14\n"
+                   "1 Totaal   31,14\n"
+                   "Maestro   31,14\n")
+    assert [r["regelbedrag"] for r in uit["regels"]] == [31.14]
+    assert uit["korting"] is None
+
+
+def test_ocr_verwisselingen_tellen_als_gelijk():
+    from bon_parser import _lijkt_op
+    assert _lijkt_op("personeel", "15,00€ Korting personeei")
+    assert _lijkt_op("omschrijving", "AANT ONSCHRIJUING   PRIJS")
+    assert _lijkt_op("datum", "Datun: 07/12/2026")
+    assert not _lijkt_op("personeel", "Korting verhuisactie")
+    assert not _lijkt_op("totaal", "Maestro   103,94")

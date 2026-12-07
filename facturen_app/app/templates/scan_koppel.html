@@ -94,10 +94,6 @@
     .bon-wordt-gelezen .stip { animation: none; opacity: .6; }
     .bon-wordt-gelezen::after { animation: none; width: 100%; opacity: .15; }
   }
-  .personeelskorting { margin-top: 12px; }
-  .personeelskorting .field { max-width: 220px; }
-  /* .fields zet display, en dat wint anders van het hidden-attribuut. */
-  .personeelskorting[hidden] { display: none; }
 </style>
 
 <div class="page-head">
@@ -241,18 +237,22 @@
         rekent nu al mee. Andere kortingen verschillen per product en zitten
         al in de nettoprijs op de bon. -#}
     {% set pk = gelezen.personeelskorting if gelezen else none %}
-    {#- Alleen te zien als de lezer personeelskorting vond. Het staat er wel
-        altijd (verborgen), zodat een bon die pas later gelezen wordt het
-        alsnog kan tonen. Verborgen en leeg betekent: geen korting. -#}
-    <div class="fields personeelskorting" id="personeelskorting-veld"{{ ' hidden' if not pk }}>
+    {#- Open en ingevuld als de lezer personeelskorting vond. Anders dicht, met
+        een knop om hem zelf in te vullen. Verborgen en leeg betekent: geen
+        korting. Een bon die pas later gelezen wordt, opent hem alsnog. -#}
+    <div class="fields personeelskorting" id="personeelskorting-veld"{{ ' hidden' if not pk }} data-pk-veld>
       <div class="field{{ ' veld-zeker' if pk }}">
         <label for="personeelskorting">Personeelskorting (%)</label>
         <input type="text" inputmode="decimal" id="personeelskorting" name="personeelskorting"
                placeholder="Geen" data-personeelskorting
                value="{{ (pk|int if pk == pk|int else pk) if pk }}">
-        <p class="hint">Gaat bij bewaren van de prijs van elk materiaal af.</p>
+        <p class="hint">Gaat bij bewaren van de prijs van elk materiaal af. Geen minregel nodig.</p>
       </div>
     </div>
+    {#- Zelf invullen kan altijd: de lezer mist hem op een vaag gedrukte bon. -#}
+    <button type="button" class="btn btn-text pk-knop" data-pk-open="personeelskorting-veld"
+            {{ 'hidden' if pk }}>+ Personeelskorting</button>
+    <noscript><style>#personeelskorting-veld[hidden] { display: block; } [data-pk-open] { display: none; }</style></noscript>
     {% if gelezen %}
     {#- Btw en betaalwijze bewaren we niet: ze staan hier om te vergelijken met
         de bon, en ze zijn gebruikt om het totaal na te rekenen. Klopt de btw
@@ -356,6 +356,8 @@
           pk.value = String(bon.personeelskorting).replace('.', ',');
           pk.closest('.field').classList.add('veld-zeker');
           document.getElementById('personeelskorting-veld').hidden = false;
+          var pkKnop = document.querySelector('[data-pk-open="personeelskorting-veld"]');
+          if (pkKnop) pkKnop.hidden = true;
         }
         if (!lijst.querySelector('.materiaal-rij')) {
           (bon.regels || []).forEach(function (r) {

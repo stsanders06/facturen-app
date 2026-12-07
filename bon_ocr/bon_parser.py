@@ -46,6 +46,14 @@ AFTREKPOSTEN = ("korting", "aanbieding", "actie", "voordeel")
 # bedrag dubbel verlagen. Zonder dit werd de aanbieding bovendien een artikel
 # met een eigen bedrag, en telde de bon helemaal niet meer op.
 AL_VERREKEND = re.compile(r"prijs\s?correctie|prijsvoordeel|aanbieding|^actie\b", re.I)
+# Dezelfde woorden gelijkend, voor een vaag gedrukte bon. 'actie' niet: vijf
+# letters met één fout erin lijken op te veel.
+AL_VERREKEND_WOORDEN = ("aanbieding", "prijscorrectie", "prijsvoordeel")
+
+
+def _al_verrekend(regel):
+    return bool(AL_VERREKEND.search(regel)) or any(
+        _lijkt_op(woord, regel) for woord in AL_VERREKEND_WOORDEN)
 
 # Wat op de bon staat, en wat wij het noemen. De volgorde telt: 'maestro' moet
 # vóór 'pin' staan, want op een Maestro-bon staat vaak beide.
@@ -76,15 +84,30 @@ def _normaliseer(regel):
     return r.strip()
 
 
+# Letters die de OCR op het lettertype van een kassabon steeds met elkaar
+# verwart, gemeten op echte Karwei-bonnen: m werd n ('Datun', 'Terninal'),
+# v werd u ('ONSCHRIJUING', 'BTU'), l werd i of 1 ('personeei', 'K1antenkaart'),
+# o werd 0. Vergelijken na het gelijktrekken van die letters vangt zulke
+# fouten zonder de drempel te verlagen; een echt ander woord blijft anders.
+_OCR_GELIJK = str.maketrans({"n": "m", "u": "v", "i": "l", "1": "l", "|": "l",
+                             "!": "l", "0": "o"})
+
+
+def _ocr_gelijk(tekst):
+    return tekst.lower().translate(_OCR_GELIJK)
+
+
 def _lijkt_op(woord, regel):
     """Of `woord` ongeveer in `regel` staat, ondanks leesfouten.
 
     De OCR haalt letters door elkaar: op een echte Karwei-bon stond
     'Subtoteal:' in plaats van 'Subtotaal', en dan ziet een exacte vergelijking
     het subtotaal over het hoofd — waarna de korting en het subtotaal zelf als
-    artikelregels in de bon belanden. Eén verkeerde letter op de tien mag.
+    artikelregels in de bon belanden. Eén verkeerde letter op de tien mag, en
+    letters die de OCR vaak verwart tellen als gelijk (zie _OCR_GELIJK).
     """
-    laag = regel.lower()
+    woord = _ocr_gelijk(woord)
+    laag = _ocr_gelijk(regel)
     if woord in laag:
         return True
     n = len(woord)
@@ -243,7 +266,7 @@ def _datum_op_regel(regel):
     return None
 
 
-def _totaal(regels):
+def _totaal(regels, gelijkend=False):
     """Het totaalbedrag, de regel waar het stond, en alle stemmen.
 
     Een bon noemt het totaal vaak drie keer: 'TOTAAL', 'TE BETALEN' en nog een
@@ -256,11 +279,15 @@ def _totaal(regels):
     stemmen = []
     for i, regel in enumerate(regels):
         laag = regel.lower()
-        if not re.search(r"(?<!sub)(totaal|te betalen|total\b|bruto-?omzet|tot\.?\s?omzet)",
-                         laag):
+        if gelijkend:
+            if not (_lijkt_op("totaal", laag) or _lijkt_op("te betalen", laag)):
+                continue
+        elif not re.search(r"(?<!sub)(totaal|te betalen|total\b|bruto-?omzet|tot\.?\s?omzet)",
+                           laag):
             continue
         # 'Totaal incl. BTW' is het totaal van een factuur; 'excl.' niet.
-        if ("btw" in laag and "incl" not in laag) or "subtotaal" in laag or "voordeel" in laag:
+        if (("btw" in laag and "incl" not in laag) or _lijkt_op("subtotaal", laag)
+                or "voordeel" in laag):
             continue
         gevonden = _bedragen(regel) or (_bedragen(regels[i + 1])
                                         if i + 1 < len(regels) else [])
@@ -274,6 +301,11 @@ def _totaal(regels):
             index = i
             eerste = gevonden[-1]
     if not stemmen:
+        # Geen enkele totaalregel letterlijk gevonden: nog een keer, gelijkend.
+        # Pas als terugval, want 'Subtoteal' lijkt ook op 'totaal'; met een
+        # gewone totaalregel ernaast wint die (op een vage bon stond 'Totaa1').
+        if not gelijkend:
+            return _totaal(regels, gelijkend=True)
         return None, None, []
     top = max(set(stemmen), key=lambda b: (stemmen.count(b), b == eerste))
     # Staken de stemmen, dan weegt de eerste echte totaalregel het zwaarst.
@@ -411,15 +443,19 @@ def _bonregels(regels, start, eind):
                 gevonden[-1]["omschrijving"] += " | " + regel
             uitvoering_open = False
             continue
-        if AL_VERREKEND.search(laag):
+        if _al_verrekend(laag):
             continue
-        if "korting" in laag:
+        # Gelijkend, niet letterlijk: 'Kortlng' werd anders een artikel met
+        # het kortingsbedrag als prijs.
+        if _lijkt_op("korting", laag):
             bedragen = _bedragen(regel)
             korting = -abs(bedragen[-1]) if bedragen else None
             continue
         # Karwei rekent met nettoprijzen en zet de uiteindelijke prijs van het
         # vorige artikel op een eigen regel eronder.
-        if re.match(r"netto\s?pri", laag):
+        # Alleen aan het begin van de regel, en gelijkend: 'Ncttoprijs' werd
+        # anders een tweede artikel met hetzelfde bedrag, en de bon dubbel.
+        if re.match(r"netto\s?pri", laag) or _lijkt_op("nettoprijs", laag[:12]):
             # 'Bedrag korting' tussen een aanbieding en de nettoprijs zit al in
             # die nettoprijs. Bleef hij staan, dan trok de controle hem nog een
             # keer af en miste de echte korting ná het subtotaal (echt04).
@@ -531,7 +567,8 @@ def _bonregels(regels, start, eind):
     # Een omschrijving die onder het laatste artikel is blijven hangen hoort
     # erbij, tenzij het de aanloop naar het totaal is.
     if (hangende_tekst and gevonden
-            and not re.search(r"totaal|eur$", hangende_tekst.lower())):
+            and not re.search(r"totaal|eur$", hangende_tekst.lower())
+            and not _lijkt_op("totaal", hangende_tekst)):
         gevonden[-1]["omschrijving"] += " " + hangende_tekst
     for regel in gevonden:
         regel.pop("_aantal_gezet", None)
@@ -595,6 +632,39 @@ def lees_bon(tekst):
     return eerste
 
 
+def _personeelskorting(regels, korting, artikelen):
+    """Het percentage personeelskorting, of None.
+
+    Op een vaag gedrukte Karwei-bon las de OCR '15,00€ Korting personeei': het
+    %-teken werd een euroteken en de l een i. Een letterlijke vergelijking
+    vond dan niets. Daarom het woord met _lijkt_op, en het percentage niet aan
+    het %-teken herkennen maar aan de som: het eerste getal op de regel geldt
+    alleen als dat percentage van de artikelen precies de gelezen korting is.
+    Zo wordt een verkeerd gelezen getal nooit stil een verkeerd percentage.
+    """
+    som = sum(a["regelbedrag"] for a in artikelen)
+    if not som:
+        return None
+    for regel in regels:
+        bedragen = _bedragen(regel)
+        if not bedragen or abs(abs(bedragen[-1]) - abs(korting)) > 0.005:
+            continue
+        if not _lijkt_op("personeel", regel):
+            continue
+        # Het getal vóór het kortingsbedrag. '15,008' (het %-teken als 8
+        # gelezen) levert zo nog 15,00 op.
+        kandidaat = re.search(r"(?<![\d,.])(\d{1,2})(?:[,.](\d{1,2}))?",
+                              regel[:regel.rfind(re.findall(BEDRAG, regel)[-1])])
+        if not kandidaat:
+            continue
+        procent = float(kandidaat.group(1) + "." + (kandidaat.group(2) or "0"))
+        if not 0 < procent < 100:
+            continue
+        if abs(round(som * procent / 100, 2) - abs(korting)) <= 0.011:
+            return procent
+    return None
+
+
 def _lees_op_volgorde(ruwe_regels):
     """De velden uit de regels, in de volgorde waarin ze worden aangeleverd."""
     regels = [_normaliseer(r) for r in ruwe_regels if r.strip()]
@@ -644,7 +714,10 @@ def _lees_op_volgorde(ruwe_regels):
     # De artikelen beginnen onder de kopregel, als die er is.
     start = 0
     for i, regel in enumerate(regels[:eind]):
-        if re.search(r"omschrijving|^beschrijving|^artikelen|leverdatum", regel.lower()):
+        # 'ONSCHRIJUING' op een Karwei-bon: gelijkend, anders beginnen de
+        # artikelen bij de eerste regel van de bon.
+        if (re.search(r"omschrijving|^beschrijving|^artikelen|leverdatum", regel.lower())
+                or _lijkt_op("omschrijving", regel)):
             start = i + 1
             break
     uit["regels"], korting = _bonregels(regels, start, eind)
@@ -653,19 +726,14 @@ def _lees_op_volgorde(ruwe_regels):
         # Karwei zet de personeelskorting ná het subtotaal, dus buiten het deel
         # waar de artikelen staan.
         for regel in regels[eind:(index_totaal if index_totaal is not None else len(regels))]:
-            if (any(w in regel.lower() for w in AFTREKPOSTEN)) and _bedragen(regel):
+            if any(_lijkt_op(w, regel) for w in AFTREKPOSTEN) and _bedragen(regel):
                 uit["korting"] = -abs(_bedragen(regel)[-1])
 
     # Het percentage van de personeelskorting ('15,00% Korting personeel'). Die
     # geldt voor elk artikel, en Stone ziet hem als eigen veld. Andere kortingen
     # verschillen per product en zitten al in de nettoprijs.
     if uit["korting"] is not None:
-        for regel in regels:
-            procent = re.search(r"(\d{1,2}(?:[,.]\d{1,2})?)\s*%", regel)
-            if (procent and "personeel" in regel.lower() and _bedragen(regel)
-                    and abs(_bedragen(regel)[-1]) == abs(uit["korting"])):
-                uit["personeelskorting"] = float(procent.group(1).replace(",", "."))
-                break
+        uit["personeelskorting"] = _personeelskorting(regels, uit["korting"], uit["regels"])
 
     # Controle: de artikelen plus de korting horen het totaal te zijn.
     if uit["regels"] and uit["totaal"]:
