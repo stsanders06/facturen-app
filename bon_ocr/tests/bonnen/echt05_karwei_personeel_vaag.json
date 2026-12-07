@@ -1,0 +1,19 @@
+{
+ "winkel": "Karwei",
+ "datum": "2026-12-07",
+ "regels": [
+  {
+   "omschrijving": "NOMIX BETON BEAMIX 125 20KG",
+   "aantal": 12,
+   "stukprijs": 10.19,
+   "regelbedrag": 122.28
+  }
+ ],
+ "korting": -18.34,
+ "personeelskorting": 15.0,
+ "btw": [],
+ "btw_totaal": null,
+ "totaal": 103.94,
+ "betaalwijze": "pin",
+ "soort": "echte bon, geanonimiseerd"
+}

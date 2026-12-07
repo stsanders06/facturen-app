@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.11.3
+
+**Personeelskorting wordt ook op een vaag gedrukte bon gevonden.** Op een
+Karwei-bon las de lezer "15,00€ Korting personeei" in plaats van "15,00%
+Korting personeel", en dan vond hij de korting niet. Nu wel: het percentage
+telt als het precies uitkomt op de korting die op de bon staat. Dezelfde soort
+leesfouten (een i voor een l, een n voor een m) worden nu ook opgevangen bij
+de korting, de nettoprijs, de aanbieding en het totaal.
+
+**Personeelskorting kun je altijd zelf invullen.** Vindt de lezer hem niet,
+dan staat er een knop "+ Personeelskorting". Die zit nu ook bij een bon die je
+zelf bij een klus invoert. Een minregel is niet meer nodig; de melding raadt
+dat ook niet meer aan.
+
+**Geen centverschil meer na personeelskorting.** Bij 12 zakken van € 10,19
+met 15% eraf kwam de bon op € 103,92 uit, terwijl je € 103,94 betaalde. Nu
+klopt het bedrag op de cent.
+
 ## 2.11.2
 
 **Contant betekent niet meer automatisch "voldaan".** Kies je bij een rekening

@@ -541,7 +541,8 @@ def test_het_formulier_toont_de_personeelskorting_als_eigen_veld(client, post, d
     pagina = client.get(f"/scans/{scan_id}/bon").data.decode()
     veld = re.search(r'<input[^>]*id="personeelskorting"[^>]*>', pagina).group(0)
     assert 'value="15"' in veld
-    assert 'id="personeelskorting-veld">' in pagina
+    # Herkend: het vak staat open (geen hidden).
+    assert re.search(r'id="personeelskorting-veld"(?! hidden)', pagina)
     # De prijzen blijven die van de bon; de korting gaat er bij bewaren af.
     assert 'value="5.29"' in pagina
     # Een formulier dat de uitslag later ophaalt krijgt hetzelfde.
@@ -634,4 +635,81 @@ def test_zonder_herkende_korting_is_het_veld_echt_onzichtbaar(client, post, db, 
         pagina.set_content(html)
         assert not pagina.is_visible("#personeelskorting")
         assert pagina.evaluate("document.getElementById('bedrag').value") == "19.87"
+        browser.close()
+
+
+# --- Personeelskorting zelf invullen (2.11.3) ---------------------------------
+# Op een vaag gedrukte bon vond de lezer de personeelskorting niet, en dan was
+# het veld verborgen: niet zelf in te vullen. Het formulier raadde toen een
+# min-prijs aan, die als minregel bij de klant op de rekening belandt.
+
+def test_zonder_herkende_korting_staat_er_een_knop(client, post, db, lezer):
+    klus_erin(db)
+    scan_id = scan_erin(client, post, db)
+    facturen._wacht_op_herkenning()
+    pagina = client.get(f"/scans/{scan_id}/bon").data.decode()
+    knop = re.search(r'<button[^>]*data-pk-open="personeelskorting-veld"[^>]*>', pagina).group(0)
+    assert "hidden" not in knop
+    assert "+ Personeelskorting" in pagina
+
+
+def test_met_herkende_korting_is_de_knop_weg(client, post, db, lezer):
+    lezer.antwoord = _personeelsantwoord()
+    klus_erin(db)
+    scan_id = scan_erin(client, post, db)
+    facturen._wacht_op_herkenning()
+    pagina = client.get(f"/scans/{scan_id}/bon").data.decode()
+    knop = re.search(r'<button[^>]*data-pk-open="personeelskorting-veld"[^>]*>', pagina).group(0)
+    assert "hidden" in knop
+
+
+def test_de_waarschuwing_raadt_geen_min_prijs_meer_aan(client, post, db, lezer):
+    klus_erin(db)
+    scan_id = scan_erin(client, post, db)
+    facturen._wacht_op_herkenning()
+    pagina = client.get(f"/scans/{scan_id}/bon").data.decode()
+    assert "Zet die erbij als materiaal met een min-prijs" not in pagina
+    assert "Vul die in bij Personeelskorting" in pagina
+
+
+def test_zelf_ingevulde_korting_haalt_het_centverschil_weg(client, post, db, lezer):
+    """De bon van Stone: 12 × 10,19 met 15% eraf. 12 × 8,66 is 103,92, betaald
+    is 103,94; zonder de vier decimalen ging er stil twee cent af."""
+    klus = klus_erin(db)
+    scan_id = scan_erin(client, post, db)
+    facturen._wacht_op_herkenning()
+    post(f"/scans/{scan_id}/bon", {
+        "klus_id": str(klus), "omschrijving": "Karwei", "wanneer": "2026-12-07",
+        "bedrag": "103,94", "personeelskorting": "15",
+        "materiaal_omschrijving": ["NOMIX BETON BEAMIX 125 20KG"],
+        "materiaal_aantal": ["12"], "materiaal_prijs": ["10.19"],
+    })
+    assert db.execute("SELECT bedrag FROM inkopen").fetchone()[0] == 103.94
+    assert db.execute("SELECT prijs FROM inkoop_materialen").fetchone()[0] == 8.6617
+
+
+def test_de_knop_opent_het_veld_en_het_totaal_volgt(client, post, db, lezer):
+    from browser import meetbrowser, playwright_verplicht
+    lezer.antwoord = {**GELEZEN, "regels": [
+        {"omschrijving": "NOMIX BETON BEAMIX 125 20KG", "aantal": 12,
+         "stukprijs": 10.19, "regelbedrag": 122.28}], "totaal": 103.94,
+        "korting": -18.34, "personeelskorting": None}
+    klus_erin(db)
+    scan_id = scan_erin(client, post, db)
+    facturen._wacht_op_herkenning()
+    html = client.get(f"/scans/{scan_id}/bon").data.decode()
+    with playwright_verplicht()() as p:
+        browser = meetbrowser(p)
+        pagina = browser.new_page()
+        pagina.set_content(html)
+        assert not pagina.is_visible("#personeelskorting")
+        waarschuwing = pagina.locator("[data-materiaal-verschil]")
+        assert waarschuwing.is_visible()
+        assert "Personeelskorting" in waarschuwing.inner_text()
+        pagina.click("[data-pk-open]")
+        assert pagina.is_visible("#personeelskorting")
+        assert not pagina.is_visible("[data-pk-open]")
+        pagina.fill("#personeelskorting", "15")
+        assert pagina.evaluate("document.getElementById('bedrag').value") == "103.94"
+        assert not waarschuwing.is_visible()
         browser.close()

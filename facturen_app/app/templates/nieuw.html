@@ -1559,7 +1559,9 @@
         pasRegelAan(regel);
         regel.querySelector('[name="omschrijving"]').value = m.omschrijving || '';
         regel.querySelector('[name="aantal"]').value = String(m.aantal || 1);
-        regel.querySelector('[name="prijs"]').value = Number(m.prijs || 0).toFixed(2);
+        // Niet op centen afronden: een stukprijs na personeelskorting kan
+        // 8,6617 zijn, en 12 × 8,66 is twee cent minder dan de bon.
+        regel.querySelector('[name="prijs"]').value = String(Number(m.prijs || 0));
         regel.querySelector('[name="regel_inkoop"]').value = optie.dataset.inkoop;
         // De bonregel zelf, zodat de rekening weet waar dit materiaal vandaan komt.
         regel.querySelector('[name="regel_materiaal"]').value = m.id || '';

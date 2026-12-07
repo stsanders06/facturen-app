@@ -250,6 +250,12 @@
      en niet in klus.html, want twee pagina's gebruiken hem: de bon bij een klus
      en een scan die een bon wordt. */
   .materiaal-rijen { margin-top: 8px; }
+  /* Personeelskorting bij een bon: bij Scan als bon en bij een nieuwe bon. */
+  .personeelskorting { margin-top: 12px; }
+  .personeelskorting .field { max-width: 220px; }
+  /* .fields zet display, en dat wint anders van het hidden-attribuut. */
+  .personeelskorting[hidden] { display: none; }
+  .pk-knop[hidden] { display: none; }
   .materiaal-rij {
     display: grid; grid-template-columns: 1fr 4.5rem 5.5rem auto; gap: 8px;
     align-items: end; margin-top: 6px;
@@ -2221,12 +2227,30 @@
           return '€\u00a0' + (c / 100).toLocaleString('nl-NL',
             { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         };
+        // Geen min-prijs aanraden: die komt als minregel bij de klant op de
+        // rekening. Personeelskorting gaat van elke prijs af; andere korting
+        // staat bij Karwei al in de nettoprijs.
+        var zonderPk = pkVeld && !(pk > 0 && pk < 100);
         verschil.textContent = 'Op de bon staat ' + euro(opDeBon)
-          + ', de materialen zijn samen ' + euro(centen) + '. Zit er korting op'
-          + ' de bon? Zet die erbij als materiaal met een min-prijs.';
+          + ', de materialen zijn samen ' + euro(centen) + '. '
+          + (zonderPk
+            ? 'Personeelskorting? Vul die in bij Personeelskorting. Andere korting'
+              + ' zit meestal al in de prijs per materiaal.'
+            : 'Kijk de prijzen en aantallen na.');
       }
     });
   }
+  // + Personeelskorting: het veld openen en erin gaan staan.
+  document.addEventListener('click', function (e) {
+    var knop = e.target.closest && e.target.closest('[data-pk-open]');
+    if (!knop) return;
+    var vak = document.getElementById(knop.dataset.pkOpen);
+    if (!vak) return;
+    vak.hidden = false;
+    knop.hidden = true;
+    var invoer = vak.querySelector('[data-personeelskorting]');
+    if (invoer) invoer.focus();
+  });
   document.addEventListener('input', werkMateriaalTotalenBij);
   // Een kruisje haalt een rij weg zonder input-gebeurtenis.
   document.addEventListener('click', function () { setTimeout(werkMateriaalTotalenBij, 0); });
