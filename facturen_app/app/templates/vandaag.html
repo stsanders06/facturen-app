@@ -35,7 +35,7 @@
   </a>
 </div>
 
-{% if te_laat or concepten or scan_aantal %}
+{% if te_laat or concepten or scan_aantal or vergeten_bonnen %}
 <section class="card lijst">
   <div class="card-head"><h2>Te doen</h2></div>
   {% for f in te_laat %}
@@ -56,6 +56,17 @@
       <small>{{ f.klant_naam or 'Zonder klant' }}</small>
     </span>
     <span class="rij-bedrag">&euro; {{ f.totaal|bedrag }}</span>
+  </a>
+  {% endfor %}
+  {% for k in vergeten_bonnen %}
+  {# Een afgeronde klus met bonnen die op geen rekening staan. Op de klus kies
+     je per bon: op een rekening, al doorberekend, of niet doorberekenen. #}
+  <a class="rij" href="{{ url_for('klus', klus_id=k.id) }}#inkopen">
+    <span class="rij-tekst">
+      <b>Bonnen afhandelen: {{ k.naam }}</b>
+      <small>{{ k.aantal }} bon{{ 'nen' if k.aantal != 1 else '' }} op geen rekening</small>
+    </span>
+    <span class="rij-bedrag">&euro; {{ k.bedrag|bedrag }}</span>
   </a>
   {% endfor %}
   {% if scan_aantal %}

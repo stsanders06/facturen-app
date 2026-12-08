@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.13.0
+
+**Vandaag laat zien welke bonnen nog nergens zijn doorberekend.** Is een klus
+afgerond en staat er een bon bij die op geen rekening staat, dan zie je onder
+Te doen "Bonnen afhandelen" met het bedrag. Zo blijft er geen geld liggen.
+
+**Per bon kies je wat ermee gebeurt.** Bij een afgeronde klus staat onder elke
+open bon de knop Afhandelen:
+
+- **Op rekening zetten** opent een nieuwe rekening met die bon er al op.
+- **Al doorberekend** is voor een bon die je zelf al hebt meegerekend, bijvoorbeeld
+  in één regel "Materiaalkosten".
+- **Niet doorberekenen** is voor een bon die voor jezelf is.
+
+Vergist? Met **Weer open zetten** staat de bon weer open. Een bon die al
+doorberekend is, staat niet meer in het bonnenmenu van een nieuwe rekening,
+zodat hij niet dubbel wordt gerekend.
+
 ## 2.12.0
 
 **Mailen is veiliger.** De app controleert nu of de mailserver echt is wie hij

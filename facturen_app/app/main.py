@@ -49,7 +49,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 # Versie van de app; staat onderaan elke pagina zodat je kunt zien wat er draait.
-VERSIE = "2.12.0"
+VERSIE = "2.13.0"
 
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 DB_PATH = os.path.join(DATA_DIR, "facturen.db")
@@ -2126,6 +2126,12 @@ def init_db():
         "PRAGMA table_info(inkoop_materialen)")}
     if "bijnaam" not in materiaalkolommen:
         conn.execute("ALTER TABLE inkoop_materialen ADD COLUMN bijnaam TEXT DEFAULT ''")
+    # Een bon die nooit op een rekening komt: al met de hand doorberekend
+    # (één regel "Materiaalkosten") of bewust niet. Zonder deze keuze blijft
+    # zo'n bon op Vandaag staan als vergeten. Leeg = nog open.
+    inkoopkolommen = {rij["name"] for rij in conn.execute("PRAGMA table_info(inkopen)")}
+    if "doorberekend" not in inkoopkolommen:
+        conn.execute("ALTER TABLE inkopen ADD COLUMN doorberekend TEXT DEFAULT ''")
     # Hoe een betaling binnenkwam. Leeg bij betalingen van vóór deze kolom:
     # dat weten we niet, en gokken zet iets op de PDF wat niet klopt.
     betaalkolommen = {rij["name"] for rij in conn.execute("PRAGMA table_info(betalingen)")}
@@ -3441,6 +3447,7 @@ def vandaag_pagina():
     conn = get_db()
     facturen = factuurlijst(conn)
     klussen = klussenlijst()
+    bonnen = vergeten_bonnen(conn)
     conn.close()
     openstaand = [f for f in facturen if f["status"] != "betaald"]
     te_laat = [f for f in openstaand if f["verlopen"]]
@@ -3458,6 +3465,7 @@ def vandaag_pagina():
         te_laat_bedrag=sum(f["openstaand"] for f in te_laat),
         te_laat=te_laat[:6],
         concepten=concepten[:4],
+        vergeten_bonnen=bonnen[:4],
         klussen=klussen[:6],
         fases=KLUS_FASES,
         open_uren=round(sum(k["uren_open"] for k in klussen if k["status"] != "aangevraagd"), 2),
@@ -5216,6 +5224,55 @@ def inkoop_bewerk(inkoop_id):
         melding(f"Niet toegevoegd: {', '.join(geweigerd)}. Kies een foto (JPG, PNG, HEIC) "
                 "of een PDF.", "fout")
     return redirect(url_for("klus", klus_id=rij["klus_id"]))
+
+
+# Wat er met een bon gebeurt die niet op een rekening komt. Leeg is nog open.
+DOORBEREKEND = {
+    "al": "Al doorberekend",
+    "niet": "Niet doorberekend",
+}
+app.jinja_env.globals["DOORBEREKEND"] = DOORBEREKEND
+
+
+@app.route("/inkoop/<int:inkoop_id>/doorberekend", methods=["POST"])
+def inkoop_doorberekend(inkoop_id):
+    """Een bon afhandelen zonder rekening, of dat weer terugdraaien."""
+    keuze = request.form.get("keuze", "")
+    if keuze not in DOORBEREKEND and keuze != "":
+        abort(400)
+    conn = get_db()
+    rij = conn.execute("SELECT * FROM inkopen WHERE id=?", (inkoop_id,)).fetchone()
+    if rij is None:
+        conn.close()
+        abort(404)
+    if rij["factuur_id"]:
+        conn.close()
+        melding("Deze bon staat al op een rekening.", "fout")
+        return redirect(url_for("klus", klus_id=rij["klus_id"]))
+    conn.execute("UPDATE inkopen SET doorberekend=? WHERE id=?", (keuze, inkoop_id))
+    conn.commit()
+    conn.close()
+    if keuze == "al":
+        melding(f"{rij['omschrijving']} staat als al doorberekend.")
+    elif keuze == "niet":
+        melding(f"{rij['omschrijving']} wordt niet doorberekend.")
+    else:
+        melding(f"{rij['omschrijving']} staat weer open voor een rekening.")
+    return redirect(url_for("klus", klus_id=rij["klus_id"]) + f"#inkoop-{inkoop_id}-tekst")
+
+
+def vergeten_bonnen(conn):
+    """Afgeronde klussen met bonnen die nergens zijn doorberekend.
+
+    Alleen afgerond: bij een lopende klus horen open bonnen er gewoon bij. Op
+    de Pi stonden zo € 15,90 aan rookmelders die op geen rekening kwamen."""
+    return conn.execute(
+        """SELECT k.id, k.naam, k.klant_id, COUNT(*) AS aantal, SUM(i.bedrag) AS bedrag
+           FROM inkopen i JOIN klussen k ON k.id = i.klus_id
+           WHERE k.status = 'afgerond' AND i.factuur_id IS NULL
+             AND COALESCE(i.doorberekend, '') = ''
+           GROUP BY k.id ORDER BY MAX(i.toegevoegd) DESC"""
+    ).fetchall()
 
 
 @app.route("/inkoop/<int:inkoop_id>/verwijder", methods=["POST"])
@@ -8070,14 +8127,15 @@ def geboekte_inkopen(factuur_id=None, klant_id=None):
         rijen = conn.execute(
             """SELECT i.*, k.naam AS klus_naam, k.klant_id
                FROM inkopen i JOIN klussen k ON k.id = i.klus_id
-               WHERE i.factuur_id IS NULL
+               WHERE i.factuur_id IS NULL AND COALESCE(i.doorberekend, '') = ''
                ORDER BY i.toegevoegd DESC, i.id DESC"""
         ).fetchall()
     else:
         rijen = conn.execute(
             """SELECT i.*, k.naam AS klus_naam, k.klant_id
                FROM inkopen i JOIN klussen k ON k.id = i.klus_id
-               WHERE i.factuur_id IS NULL OR i.factuur_id=?
+               WHERE (i.factuur_id IS NULL AND COALESCE(i.doorberekend, '') = '')
+                  OR i.factuur_id=?
                ORDER BY i.toegevoegd DESC, i.id DESC""",
             (factuur_id,),
         ).fetchall()
@@ -9030,6 +9088,9 @@ def nieuw():
     # Vanuit een klantpagina kun je meteen een rekening voor die klant beginnen.
     vooraf = request.args.get("klant", "")
     vooraf_klus = request.args.get("klus", "")
+    # Vanaf een bon op de kluspagina: die ene bon, niet de dagen van de klus.
+    vooraf_bon = request.args.get("bon", "")
+    vooraf_bon = vooraf_bon if vooraf_bon.isdigit() else ""
     gekozen = None
     regels = []
     conn = get_db()
@@ -9058,6 +9119,7 @@ def nieuw():
         open_dagen=geboekte_dagen(klant_id=gekozen["id"] if gekozen else None),
         open_inkopen=geboekte_inkopen(klant_id=gekozen["id"] if gekozen else None),
         vooraf_klus=vooraf_klus,
+        vooraf_bon=vooraf_bon,
         # Geen vervaldatum tenzij je hem aanzet; zie het vinkje in nieuw.html.
         vervalt="",
         standaard_vervalt=standaard_vervalt(vandaag),

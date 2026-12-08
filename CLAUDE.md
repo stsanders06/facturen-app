@@ -71,7 +71,7 @@ voor een Playwright-context, en maakt op een lege datamap eerst het account.
   commentaar houden.
 - **Meldingen aan de gebruiker zijn gewone taal.** "De mailserver weigert je
   gebruikersnaam of wachtwoord", niet "SMTP authentication failed".
-- **Elke wijziging krijgt tests.** Er staan er nu 1543.
+- **Elke wijziging krijgt tests.** Er staan er nu 1557.
 
 ### Taken horen bij de klus
 
@@ -104,6 +104,15 @@ Sinds 2.7.0 zijn de materialen ook de prijs van de bon: `herreken_bon` zet
 elke wijziging aan `inkoop_materialen`. Een bon met `factuur_id` ligt vast
 (`_bon_vast`): geen materialen erbij, eraf of anders, en geen herrekening,
 want de rekening is met het oude bedrag gemaakt.
+
+### Een bon die niet op een rekening komt
+
+Sinds 2.13.0 heeft `inkopen` een kolom `doorberekend`: leeg (open), `al` (met
+de hand meegerekend, bijvoorbeeld als één regel "Materiaalkosten") of `niet`.
+Alleen voor een bon zonder `factuur_id`. `vergeten_bonnen` zet een afgeronde
+klus met open bonnen op Vandaag; `geboekte_inkopen` laat afgehandelde bonnen
+weg uit het bonnenmenu, anders worden ze dubbel berekend. `/nieuw?bon=<id>`
+zet die ene bon op een nieuwe rekening.
 
 ### Meer rekeningnummers op de strook
 

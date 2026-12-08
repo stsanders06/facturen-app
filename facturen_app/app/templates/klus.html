@@ -1,5 +1,5 @@
 {% extends "_layout.html" %}
-{% from "_onderdelen.html" import invoerkaart, invoerlijst, invoerrij %}
+{% from "_onderdelen.html" import invoerkaart, invoerlijst, invoerrij, menu %}
 {% block title %}{{ klus.naam }}{% endblock %}
 {% block head %}
 <style>
@@ -187,6 +187,15 @@
   /* De eerste knop van de rij ("Bewerken") onder de datum en tijden laten
      beginnen, niet 8px ingesprongen. Ook op de telefoon is de vulling 8px. */
   .invoerrij-acties > .btn-text:first-child { margin-left: -8px; }
+  /* De lijst van Afhandelen hangt aan de rij, niet aan de knop. Aan de knop
+     stak hij links het scherm uit (rechts uitgelijnd onder een knop links),
+     of op 320px rechts (de knop belandt dan achteraan de rij). De rij is zo
+     breed als de kaart, dus vanaf zijn linkerkant past hij altijd. De knop
+     zelf even groot als zijn buren. */
+  .invoerrij-acties { position: relative; }
+  .invoerrij-acties .menu { position: static; }
+  .invoerrij-acties .menu.met-opschrift > summary { padding: 2px 8px; min-height: 32px; }
+  .invoerrij-acties .menu-lijst { left: 0; right: auto; max-width: 100%; }
   .invoerrij .bijlagen { margin-top: 12px; }
   .invoerrij .erbij-form .btn-text { padding: 4px 10px; min-height: 32px; font-size: 13px; }
 
@@ -1119,7 +1128,7 @@
     {% include "_takenlijst.html" %}
   {% endcall %}
 
-  {% call invoerkaart('Inkopen', plus='Bon') %}
+  {% call invoerkaart('Inkopen', id='inkopen', plus='Bon') %}
     <form method="post" enctype="multipart/form-data" class="inkoop-form invoerform"
           action="{{ url_for('inkoop_erbij', klus_id=klus.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -1182,7 +1191,8 @@
           </div>
           <div class="invoerrij-bij">
             {{ i.toegevoegd|datum_nl }}
-            {% if i.factuur_id %}<span class="gefactureerd">Op rekening</span>{% endif %}
+            {% if i.factuur_id %}<span class="gefactureerd">Op rekening</span>
+            {% elif i.doorberekend %}<span class="gefactureerd">{{ DOORBEREKEND[i.doorberekend] }}</span>{% endif %}
           </div>
         </div>
 
@@ -1346,6 +1356,28 @@
             <button type="button" class="btn btn-text" data-kiest="bestand-bij-{{ i.id }}">
               + Bestand</button>
           </form>
+          {#- Een bon die bij een afgeronde klus op geen rekening staat, zet
+              Vandaag op de lijst. Hier kies je wat ermee gebeurt; pas bij een
+              afgeronde klus, want bij een lopende hoort een open bon erbij. -#}
+          {% if not i.factuur_id and i.doorberekend %}
+          <form method="post" action="{{ url_for('inkoop_doorberekend', inkoop_id=i.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="keuze" value="">
+            <button type="submit" class="btn btn-text">Weer open zetten</button>
+          </form>
+          {% elif not i.factuur_id and klus.status == 'afgerond' %}
+          {% call menu('Afhandelen: ' ~ i.omschrijving, 'Afhandelen') %}
+          <a class="menu-item" href="{{ url_for('nieuw') }}?bon={{ i.id }}{% if klus.klant_id %}&klant={{ klus.klant_id }}{% endif %}">
+            Op rekening zetten</a>
+          {% for keuze, tekst in [('al', 'Al doorberekend'), ('niet', 'Niet doorberekenen')] %}
+          <form method="post" action="{{ url_for('inkoop_doorberekend', inkoop_id=i.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="keuze" value="{{ keuze }}">
+            <button type="submit" class="menu-item">{{ tekst }}</button>
+          </form>
+          {% endfor %}
+          {% endcall %}
+          {% endif %}
         </div>
       {% endcall %}
       {% endfor %}

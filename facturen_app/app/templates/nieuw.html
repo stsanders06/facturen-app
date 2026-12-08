@@ -682,6 +682,7 @@
         van een CSV en het overnemen van uren zijn dingen die je zelden doet, en die
         namen eerder het halve scherm in beslag boven de regels waar het om gaat. -#}
     <input type="hidden" id="vooraf-klus" value="{{ vooraf_klus or '' }}">
+    <input type="hidden" id="vooraf-bon" value="{{ vooraf_bon or '' }}">
     <div class="regelknoppen">
       <button type="button" class="btn btn-outline" id="regel-erbij">+ Regel</button>
 
@@ -1834,6 +1835,17 @@
         melding.hidden = false;
       } else {
         vanDezeKlus.forEach(function (knop) { zetDagOpRekening(knop); });
+      }
+    }
+
+    // Vanaf een bon op de kluspagina ("Op rekening zetten"): alleen die bon.
+    var voorafBon = document.getElementById('vooraf-bon');
+    if (voorafBon && voorafBon.value) {
+      var bonKnop = document.querySelector(
+        '.bon-keuze[data-inkoop="' + voorafBon.value + '"]');
+      if (bonKnop && !bonKnop.hidden) {
+        zetBonOpRekening(bonKnop);
+        verversBonnen();
       }
     }
 
