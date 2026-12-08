@@ -1,18 +1,16 @@
-# Facturen App zonder Home Assistant (Docker)
+# Facturen App met Docker
 
-Naast de add-on voor Home Assistant draait de Facturen App ook als losse
-container, bijvoorbeeld op een Raspberry Pi met Raspberry Pi OS Lite (64-bit).
-Alles werkt hetzelfde: rekeningen, offertes, PDF's, mail en de scans vanaf je
-iPhone. Alleen de zijbalk van Home Assistant is er niet; je opent de app in je
-browser en logt in met je gebruikersnaam en wachtwoord.
+De Facturen App draait als container met docker compose, op een Raspberry Pi
+met Raspberry Pi OS Lite (64-bit). Je opent hem in je browser en logt in met je
+gebruikersnaam en wachtwoord. Hoe je de app gebruikt staat in
+[GEBRUIK.md](GEBRUIK.md).
 
 Nodig: Docker met Compose (`docker compose version` laat een versie zien) en git.
 Moet je `sudo` voor `docker` typen, zet jezelf dan eenmalig in de groep docker
 (`sudo usermod -aG docker $USER`, daarna opnieuw inloggen); de opdrachten
 hieronder gaan daarvan uit.
 
-Alle opdrachten hieronder typ je op de Pi, tenzij er staat dat het in Home
-Assistant moet.
+Alle opdrachten hieronder typ je op de Pi.
 
 ## 1. Installeren
 
@@ -35,8 +33,7 @@ Bij `STATUS` staat `Up ... (healthy)` als alles goed is. Open in je browser
 `http://<adres-van-de-pi>:8099/` (het adres vind je met `hostname -I`). Bij een
 lege administratie kies je eerst een gebruikersnaam en wachtwoord. Doe dat
 meteen na het starten: zolang er nog geen account is, kan iedereen op je
-netwerk dat account aanmaken. Heb je je administratie uit Home Assistant
-meegenomen (stap 2), dan log je in met het account dat je daar al had.
+netwerk dat account aanmaken.
 
 ### Instellingen in .env
 
@@ -49,15 +46,14 @@ meegenomen (stap 2), dan log je in met het account dat je daar al had.
 | `PUID` / `PGID` | `1000` | Eigenaar van de map `data`. Zet hier wat `id -u` en `id -g` zeggen. `0` (root) weigert de app. |
 | `SESSION_COOKIE_SECURE` | `0` | `1` als je de app alleen via https opent. Over gewoon `http://` moet dit `0` blijven, anders kom je niet meer binnen. |
 | `BON_OCR_URL` | `http://bon-ocr:8099/lees` | De bonnenlezer. **Leeg** = scans worden niet gelezen en je vult de bon zelf in. |
-| `BON_OCR_TIJD` | `30` | Hoe lang de app op de lezer wacht, in seconden. |
+| `BON_OCR_TIJD` | `90` | Hoe lang de app op de lezer wacht, in seconden. |
 | `OCR_DRADEN` | `4` | Hoeveel kernen de lezer mag gebruiken. De Pi 5 heeft er vier. |
 
 Pas `docker-compose.yml` zelf niet aan; zet alles in `.env`. Een aangepast
 `docker-compose.yml` laat `git pull` bij het bijwerken mislukken.
 
 Mailserver, bedrijfsgegevens en logo staan níet in `.env`. Die zet je in de app
-onder Instellingen, net als in Home Assistant. Ze staan in de database en
-verhuizen vanzelf mee.
+onder Instellingen. Ze staan in de database en gaan mee in de back-up.
 
 ### Veilig op je netwerk
 
@@ -76,7 +72,7 @@ verhuizen vanzelf mee.
   gebruik Tailscale met https (`tailscale serve`), en zet
   `SESSION_COOKIE_SECURE=1`.
 - **Zet de poort nooit open in je router** (ook niet via UPnP). Voor onderweg:
-  zie stap 6, VPN.
+  zie stap 5, VPN.
 
 ### Geheugengrens op de Raspberry Pi
 
@@ -102,100 +98,9 @@ waarschuwing meer en laat `docker stats --no-stream` bij `LIMIT` 512MiB zien.
 
 Laat je het uit, dan werkt de app gewoon; alleen de bovengrens ontbreekt.
 
-## 2. Je administratie uit Home Assistant meenemen
+## 2. Bijwerken
 
-In de map `data` van de add-on staat alles: de database (`facturen.db`), de
-PDF's, je logo, de bijlagen en foto's bij klussen, de scans met hun
-miniaturen, en de sleutel voor de inlog (`secret_key`). Die map haal je via een
-back-up uit Home Assistant.
-
-### 2a. In Home Assistant: back-up van alleen de add-on maken
-
-Open in Home Assistant de app **Terminal & SSH** (of Advanced SSH & Web
-Terminal) en zoek eerst de naam (slug) van de add-on op:
-
-```sh
-ha addons | grep -i -B1 -A1 facturen
-```
-
-Die ziet eruit als `1a2b3c4d_facturen_app`. Je ziet hem ook in de adresbalk als
-je de add-on opent: `.../hassio/addon/1a2b3c4d_facturen_app/info`. Vul hem
-hieronder in bij `SLUG`.
-
-Zet de add-on stil, zodat er tijdens het kopiëren niets verandert, en maak een
-back-up van alleen deze add-on:
-
-```sh
-SLUG=1a2b3c4d_facturen_app
-ha addons stop $SLUG
-ha backups new --addons $SLUG --name facturen-verhuizing
-ls -l /backup
-```
-
-Een back-up die je zo in de terminal maakt heeft geen wachtwoord. (Back-ups uit
-het scherm Instellingen → Systeem → Back-ups zijn vaak versleuteld; die kun je
-hiervoor niet gebruiken.)
-
-### 2b. De back-up naar de Pi kopiëren
-
-Nog steeds in de terminal van Home Assistant (vul de gebruiker en het adres van
-de Pi in, en de bestandsnaam die `ls -l /backup` liet zien):
-
-```sh
-scp /backup/<bestand>.tar <gebruiker>@<adres-van-de-pi>:~/
-```
-
-Werkt `scp` niet, gebruik dan de app **Samba share**: daar staat de back-up in
-de map `backup`, en kopieer hem zo naar je Mac en van daar naar de Pi.
-
-### 2c. Op de Pi: uitpakken in ./data
-
-```sh
-cd ~/facturen-app
-docker compose down
-mkdir -p /tmp/verhuizing && cd /tmp/verhuizing
-tar -xf ~/<bestand>.tar
-ls
-```
-
-Je ziet `backup.json` en een bestand dat eindigt op `_facturen_app.tar.gz`.
-Pak dat uit en zet de inhoud van `data` in de map van de app:
-
-```sh
-tar -xzf *_facturen_app.tar.gz
-ls data
-sudo cp -a data/. ~/facturen-app/data/
-cd ~/facturen-app
-docker compose up -d
-```
-
-In `ls data` moet in elk geval `facturen.db` staan. Krijg je bij `tar -xzf` de
-melding `not in gzip format`, dan is de back-up versleuteld: maak hem opnieuw
-zoals in stap 2a, in de terminal.
-
-`sudo` bij `cp`: de map `data` is na de eerste start van PUID (en
-`secret_key` is alleen voor die gebruiker leesbaar). Is dat niet je eigen
-gebruiker, dan mag een gewone `cp` die bestanden niet overschrijven. De
-container geeft alles bij het starten zelf weer aan PUID:PGID; `chown` is niet
-nodig.
-
-### 2d. Controleren en afronden
-
-1. Open `http://<adres-van-de-pi>:8099/` en log in. Kijk of je klanten,
-   rekeningen, een PDF en je scans er zijn.
-2. Laat de add-on in Home Assistant uit staan, en zet **Start bij opstarten**
-   uit. Twee apps naast elkaar betekent twee administraties die uit elkaar
-   lopen. Verwijder de add-on pas als alles een tijdje goed gaat; de back-up
-   uit stap 2a blijft staan.
-3. **iPhone-opdracht «Naar Facturen»**: het adres verandert. Open in de app
-   Instellingen, kopieer het nieuwe adres (iets als
-   `http://192.168.1.50:8099/api/scans`) en zet het in de opdracht. De code
-   blijft dezelfde.
-4. Ruim op: `rm -r /tmp/verhuizing`.
-
-## 3. Bijwerken
-
-Maak eerst een back-up (stap 4). Zet een nieuwe versie iets om in de database,
+Maak eerst een back-up (stap 3). Zet een nieuwe versie iets om in de database,
 dan kun je zo altijd terug.
 
 ```sh
@@ -207,7 +112,7 @@ git pull && docker compose up -d --build
 Je administratie in `data` blijft staan. Oude images opruimen:
 `docker image prune -f`.
 
-## 4. Back-up
+## 3. Back-up
 
 `backup.py` pakt de map `data` in, terwijl de app gewoon doordraait: de
 database wordt via sqlite zelf gekopieerd, dus nooit halverwege een wijziging.
@@ -272,7 +177,7 @@ tar -xzf ~/backups/backup-JJJJ-MM-DD-UUMM.tar.gz --strip-components=1 facturen-a
 docker compose up -d
 ```
 
-## 5. Bonnen laten lezen
+## 4. Bonnen laten lezen
 
 Sinds 2.2.0 draait er naast de app een tweede container, `bon-ocr`. Die leest een
 gescande bon en geeft de velden terug, zodat **Scan als bon** al is ingevuld: de
@@ -313,7 +218,7 @@ er een klein model getraind worden dat het beter doet. Die voorbeelden zijn
 alleen te verzamelen op het moment dat je ze maakt. Boven de 5 MB begint het
 bestand opnieuw; het vorige blijft als `.1` staan.
 
-## 6. Handig om te weten
+## 5. Handig om te weten
 
 - **Logboek**: `docker compose logs -f` (stoppen met Ctrl+C).
 - **Wachtwoord kwijt**: `docker compose exec facturen wachtwoord-herstellen`.

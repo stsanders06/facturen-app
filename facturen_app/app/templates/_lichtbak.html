@@ -1,6 +1,5 @@
 {# Eén lichtbak voor elke pagina. Een foto (ook HEIC) opent hierin; een PDF
-   blijft een gewone link naar een tabblad. In de zijbalk van Home Assistant
-   heeft een nieuw venster de cookie niet, dus de foto blijft op deze pagina. #}
+   blijft een gewone link naar een tabblad. #}
 <style>
   .lichtbak {
     position: fixed;
@@ -95,9 +94,7 @@
   <img id="lichtbak-foto" alt="">
   <div id="lichtbak-mislukt" class="lichtbak-mislukt" hidden>
     <p>Deze foto kan hier niet getoond worden</p>
-    {# Op poort 8099 een nieuw tabblad. In de zijbalk niet: dat venster heeft
-       de cookie van Ingress niet. Zelfde regel als de andere bestandslinks. #}
-    <a id="lichtbak-openen" class="lichtbak-openen" href="" {{ nieuw_tabblad }}>Openen</a>
+    <a id="lichtbak-openen" class="lichtbak-openen" href="" target="_blank" rel="noopener">Openen</a>
   </div>
   <p id="lichtbak-teller" class="lichtbak-teller" aria-live="polite"></p>
 </div>

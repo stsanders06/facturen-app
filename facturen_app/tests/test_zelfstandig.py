@@ -1,9 +1,10 @@
-"""De app als losse container (docker compose), zonder Home Assistant.
+"""De app als container (docker compose): inlog, opstarten en de bestanden
+waarmee hij gebouwd wordt.
 
-Zonder ZELFSTANDIG moet alles precies blijven zoals de add-on het altijd deed;
-daarom test elk geval hier ook de add-on-kant."""
+Tot 2.12.0 kon de app ook als Home Assistant-add-on draaien, met een zijbalk
+die zonder inlog binnenkwam. Die kop (X-Ingress-Path) betekent nu niets meer;
+de tests met VERVALST en VIA_SIDEBAR houden dat zo."""
 import os
-import pathlib
 import re
 import sqlite3
 import subprocess
@@ -20,23 +21,12 @@ import wachtwoord_herstellen
 ADDON_DIR = APP_DIR.parent
 REPO = ADDON_DIR.parent
 
+# De kop die de zijbalk van Home Assistant meestuurde, vanaf een adres in het
+# oude Ingress-netwerk. Hij mag niets meer openen en geen pad meer zetten.
 VIA_SIDEBAR = {
     "HTTP_X_INGRESS_PATH": "/api/hassio_ingress/abc123",
     "REMOTE_ADDR": "172.30.32.2",
 }
-
-
-@pytest.fixture
-def zelfstandig(app, monkeypatch):
-    """Zet de app in de stand van Dockerfile.standalone, zonder opnieuw te importeren.
-
-    Het importeren zelf staat in test_bij_het_opstarten_*; hier gaat het om wat
-    de pagina's ermee doen."""
-    monkeypatch.setattr(facturen, "ZELFSTANDIG", True)
-    monkeypatch.setattr(facturen, "INGRESS_NETWERKEN", [])
-    monkeypatch.setattr(facturen, "INLOG_PLEK", "")
-    monkeypatch.setitem(facturen.app.jinja_env.globals, "zelfstandig", True)
-    return app
 
 
 def _zet_testwachtwoord_terug():
@@ -51,24 +41,13 @@ def _zet_testwachtwoord_terug():
 def _los_proces(env_extra, code, check=True):
     """Draai code na een import van main.py in een los proces, zoals de container."""
     env = {k: v for k, v in os.environ.items()
-           if k not in {"ZELFSTANDIG", "INGRESS_NETWERK", "SESSION_COOKIE_SECURE"}}
+           if k != "SESSION_COOKIE_SECURE"}
     env.update(env_extra)
     return subprocess.run([sys.executable, "-c", "import main\n" + code], cwd=APP_DIR,
                           env=env, capture_output=True, text=True, check=check)
 
 
-def _opstarten(env_extra):
-    code = ("print(main.ZELFSTANDIG, [str(n) for n in main.INGRESS_NETWERKEN], "
-            "main.app.jinja_env.globals['zelfstandig'])")
-    return _los_proces(env_extra, code).stdout.strip()
-
-
-# Wat de container als "aan" en "uit" begrijpt. Al het andere: niet starten.
-AAN = ["1", "ja", "J", "true", "TRUE", "yes", "y", "on", "aan", " 1 "]
-UIT = ["", "0", "nee", "n", "false", "False", "no", "off", "uit"]
-ONZIN = ["2", "misschien", "enabled", "ture", "1;", "-1", "waar", "jaa"]
-
-# Een verzonnen zijbalk-kop vanaf een adres in het Home Assistant-netwerk.
+# Een verzonnen zijbalk-kop vanaf een adres in het oude Home Assistant-netwerk.
 VERVALST = {"HTTP_X_INGRESS_PATH": "/api/hassio_ingress/verzonnen",
             "REMOTE_ADDR": "172.30.32.5"}
 
@@ -85,55 +64,13 @@ print(a.status_code, a.headers.get("Location", ""))
 
 # --- Opstarten ---------------------------------------------------------------
 
-def test_bij_het_opstarten_als_add_on_blijft_ingress_zoals_het_was():
-    assert _opstarten({}) == "False ['172.30.32.0/23'] False"
-
-
-def test_bij_het_opstarten_zelfstandig_staat_ingress_uit():
-    assert _opstarten({"ZELFSTANDIG": "1"}) == "True [] True"
-
-
-def test_bij_het_opstarten_zelfstandig_wint_van_ingress_netwerk_in_env():
-    """Docker kan zijn eigen netwerk in 172.30.x leggen. Een INGRESS_NETWERK in
-    .env mag de inlog dan nog steeds niet openzetten."""
-    uit = _opstarten({"ZELFSTANDIG": "1", "INGRESS_NETWERK": "172.16.0.0/12"})
-    assert uit == "True [] True"
-
-
-@pytest.mark.parametrize("waarde", AAN)
-def test_bij_het_opstarten_elke_aan_waarde_is_zelfstandig(waarde):
-    assert _opstarten({"ZELFSTANDIG": waarde}) == "True [] True"
-
-
-@pytest.mark.parametrize("waarde", UIT)
-def test_bij_het_opstarten_elke_uit_waarde_is_de_add_on(waarde):
-    assert _opstarten({"ZELFSTANDIG": waarde}) == "False ['172.30.32.0/23'] False"
-
-
-@pytest.mark.parametrize("waarde", ONZIN)
-def test_bij_het_opstarten_onbekende_waarde_start_niet(waarde):
-    """Een tikfout mag nooit stilletjes de add-on-stand geven: daar laat een
-    zijbalk-kop iedereen zonder inlog binnen."""
-    uit = _los_proces({"ZELFSTANDIG": waarde}, "print('gestart')", check=False)
-    assert uit.returncode != 0
-    assert "gestart" not in uit.stdout
-    assert "ZELFSTANDIG=" in uit.stderr and "begrijp ik niet" in uit.stderr
-
-
-@pytest.mark.parametrize("waarde", ["yes", "on", "true", "ja", "1"])
-def test_vervalste_zijbalk_kop_komt_niet_langs_de_inlog_bij_elke_aan_waarde(waarde, tmp_path):
-    """172.30.32.0/23 is het Ingress-netwerk van de add-on. Als losse container
-    mag een kop vanaf zo'n adres niets betekenen, hoe ZELFSTANDIG ook gespeld is."""
-    uit = _los_proces({"ZELFSTANDIG": waarde, "DATA_DIR": str(tmp_path)}, _VERVALSTE_KOP)
+def test_een_vervalste_zijbalk_kop_komt_niet_langs_de_inlog(tmp_path):
+    """Ook niet met INGRESS_NETWERK in de omgeving: dat bestaat niet meer."""
+    uit = _los_proces({"DATA_DIR": str(tmp_path), "INGRESS_NETWERK": "172.16.0.0/12"},
+                      _VERVALSTE_KOP)
     status, waarheen = uit.stdout.split()
     assert status == "302"
     assert waarheen.startswith("/inloggen")
-
-
-def test_add_on_vertrouwt_de_zijbalk_kop_nog_steeds(tmp_path):
-    """De andere kant: zonder ZELFSTANDIG blijft de add-on zoals hij was."""
-    uit = _los_proces({"DATA_DIR": str(tmp_path)}, _VERVALSTE_KOP)
-    assert uit.stdout.split() == ["200"]
 
 
 @pytest.mark.parametrize("waarde,verwacht", [("", "False"), ("0", "False"), ("1", "True"),
@@ -161,11 +98,8 @@ def test_secure_cookie_staat_echt_op_de_cookie(app, monkeypatch, uitgelogde_clie
 # --- Elke pagina achter de inlog ---------------------------------------------
 
 def _naar_inloggen(antwoord):
-    """De add-on zet een meegestuurd Ingress-pad voor elke link, ook voor deze
-    doorverwijzing (zo was het altijd); het gaat erom dat het /inloggen is."""
-    pad = antwoord.headers["Location"].split("?", 1)[0]
-    return pad == "/inloggen" or (pad.startswith("/api/hassio_ingress/")
-                                  and pad.endswith("/inloggen"))
+    """Precies /inloggen: ook een meegestuurde Ingress-kop verandert het pad niet."""
+    return antwoord.headers["Location"].split("?", 1)[0] == "/inloggen"
 
 
 def _voorbeeld_url(regel):
@@ -199,23 +133,9 @@ def test_er_zijn_genoeg_routes_om_te_controleren():
 
 
 @pytest.mark.parametrize("regel,methode", _alle_routes())
-def test_elke_route_buiten_open_paginas_vraagt_om_inloggen(regel, methode, zelfstandig,
-                                                           uitgelogde_client):
+def test_elke_route_buiten_open_paginas_vraagt_om_inloggen(regel, methode, uitgelogde_client):
     url = _voorbeeld_url(regel)
     for extra in ({}, VERVALST):
-        antwoord = uitgelogde_client.open(url, method=methode, environ_overrides=extra)
-        assert antwoord.status_code == 302, (methode, url, extra)
-        assert _naar_inloggen(antwoord), (methode, url, extra)
-
-
-@pytest.mark.parametrize("regel,methode", _alle_routes())
-def test_elke_route_vraagt_ook_als_add_on_op_poort_8099_om_inloggen(regel, methode,
-                                                                   uitgelogde_client):
-    """Poort 8099 van de add-on: zonder kop, of met een kop van buiten het
-    Ingress-netwerk, ook geen toegang."""
-    url = _voorbeeld_url(regel)
-    for extra in ({}, {"HTTP_X_INGRESS_PATH": "/api/hassio_ingress/x",
-                       "REMOTE_ADDR": "192.168.1.66"}):
         antwoord = uitgelogde_client.open(url, method=methode, environ_overrides=extra)
         assert antwoord.status_code == 302, (methode, url, extra)
         assert _naar_inloggen(antwoord), (methode, url, extra)
@@ -323,74 +243,43 @@ def test_uitloggen_haalt_ook_het_kenmerk_weg(client, post):
 
 # --- Inlog en Ingress --------------------------------------------------------
 
-def test_add_on_zijbalk_komt_nog_steeds_zonder_inlog_binnen(uitgelogde_client):
-    assert uitgelogde_client.get("/", environ_overrides=VIA_SIDEBAR).status_code == 200
-
-
-def test_zelfstandig_helpt_een_ingress_header_niet_langs_de_inlog(zelfstandig):
-    with zelfstandig.test_client() as c:
+def test_een_ingress_header_helpt_niet_langs_de_inlog(app):
+    with app.test_client() as c:
         antwoord = c.get("/", environ_overrides=VIA_SIDEBAR)
     assert antwoord.status_code == 302
     assert "/inloggen" in antwoord.headers["Location"]
 
 
-def test_zelfstandig_zet_een_ingress_header_geen_pad_voor_de_links(zelfstandig, client):
+def test_een_ingress_header_zet_geen_pad_voor_de_links(client):
     antwoord = client.get("/klanten", environ_overrides={
         "HTTP_X_INGRESS_PATH": "/api/hassio_ingress/verzonnen"})
     assert antwoord.status_code == 200
     assert "hassio_ingress" not in antwoord.data.decode()
 
 
-def test_add_on_zet_het_ingress_pad_wel_voor_de_links(client):
-    html = client.get("/klanten", environ_overrides=VIA_SIDEBAR).data.decode()
-    assert "/api/hassio_ingress/abc123/" in html
-
-
-def test_zelfstandig_toont_het_scanadres_van_de_container(zelfstandig):
-    """Via de zijbalk is het adres niet te zien en blijft het veld leeg. Als losse
-    container is er geen zijbalk, dus ook een verzonnen header levert het adres."""
-    with zelfstandig.test_request_context("/instellingen", base_url="http://192.168.1.50:8099",
-                                          environ_overrides=VIA_SIDEBAR):
-        assert facturen.scan_upload_adres() == "http://192.168.1.50:8099/api/scans"
-
-
-def test_add_on_zijbalk_laat_het_scanadres_leeg(app):
+def test_het_scanadres_is_het_adres_van_de_container(app):
+    """Ook met een verzonnen zijbalk-kop: die heeft geen eigen adres meer."""
     with app.test_request_context("/instellingen", base_url="http://192.168.1.50:8099",
                                   environ_overrides=VIA_SIDEBAR):
-        assert facturen.scan_upload_adres() == ""
+        assert facturen.scan_upload_adres() == "http://192.168.1.50:8099/api/scans"
 
 
 # --- Teksten -----------------------------------------------------------------
 
-def test_add_on_inlogscherm_noemt_de_zijbalk(zonder_account, uitgelogde_client):
-    # zonder_account leegt de tabel; een account terug zodat /inloggen opent.
-    conn = facturen.get_db()
-    conn.execute("INSERT INTO gebruikers (naam, wachtwoord, aangemaakt) "
-                 "VALUES (?, ?, '2026-01-01')", (TEST_GEBRUIKER, generate_password_hash("x" * 8)))
-    conn.commit()
-    conn.close()
-    assert "zijbalk van Home Assistant" in uitgelogde_client.get("/inloggen").data.decode()
-
-
-def test_zelfstandig_inlogscherm_noemt_home_assistant_niet(zelfstandig, uitgelogde_client):
+def test_het_inlogscherm_noemt_home_assistant_niet(uitgelogde_client):
     html = uitgelogde_client.get("/inloggen").data.decode()
     assert "Home Assistant" not in html
     assert "zijbalk" not in html
 
 
-def test_add_on_instelscherm_noemt_poort_8099(zonder_account):
-    html = zonder_account.get("/instellen").data.decode()
-    assert "poort 8099" in html
-
-
-def test_zelfstandig_instelscherm_zonder_poort_en_zijbalk(zelfstandig, zonder_account):
+def test_het_instelscherm_zonder_poort_en_zijbalk(zonder_account):
     html = zonder_account.get("/instellen").data.decode()
     assert "8099" not in html
     assert "Home Assistant" not in html
     assert "gebruikersnaam en een wachtwoord" in html
 
 
-def test_zelfstandig_melding_na_account_maken_zonder_poort(zelfstandig, zonder_account):
+def test_de_melding_na_account_maken_zonder_poort(zonder_account):
     html = zonder_account.post("/instellen", data={
         "csrf_token": "test-token", "naam": TEST_GEBRUIKER, "wachtwoord": "lang-genoeg",
         "nogmaals": "lang-genoeg",
@@ -399,28 +288,13 @@ def test_zelfstandig_melding_na_account_maken_zonder_poort(zelfstandig, zonder_a
     assert "Je account staat klaar. Vanaf nu log je hiermee in." in html
 
 
-def test_add_on_melding_na_account_maken_noemt_de_poort(zonder_account):
-    html = zonder_account.post("/instellen", data={
-        "csrf_token": "test-token", "naam": TEST_GEBRUIKER, "wachtwoord": "lang-genoeg",
-        "nogmaals": "lang-genoeg",
-    }, follow_redirects=True).data.decode()
-    _zet_testwachtwoord_terug()
-    assert "Vanaf nu log je hiermee in op poort 8099." in html
-
-
-def test_zelfstandig_instellingen_wijst_naar_wachtwoord_herstellen(zelfstandig, client):
+def test_instellingen_wijst_naar_wachtwoord_herstellen(client):
     html = client.get("/instellingen").data.decode()
     assert "docker compose exec facturen wachtwoord-herstellen" in html
     assert "in de zijbalk" not in html
 
 
-def test_add_on_instellingen_noemt_de_zijbalk(client):
-    html = client.get("/instellingen").data.decode()
-    assert "in de zijbalk" in html
-    assert "wachtwoord-herstellen" not in html
-
-
-def test_zelfstandig_melding_na_wachtwoord_wijzigen_zonder_poort(zelfstandig, post):
+def test_de_melding_na_wachtwoord_wijzigen_zonder_poort(post):
     html = post("/wachtwoord", data={
         "huidig": TEST_WACHTWOORD, "nieuw": "nog-een-geheim", "nogmaals": "nog-een-geheim",
     }, follow_redirects=True).data.decode()
@@ -533,13 +407,6 @@ def test_compose_bouwt_de_losse_dockerfile_met_data_map_en_herstart():
     assert dienst["mem_limit"]
 
 
-def test_compose_zet_zelfstandig_vast_en_niet_uit_env():
-    """Uit .env zou een tikfout of een lege regel de add-on-stand kunnen geven."""
-    dienst = yaml.safe_load((REPO / "docker-compose.yml").read_text())["services"]["facturen"]
-    assert dienst["environment"]["ZELFSTANDIG"] == "1"
-    assert "ZELFSTANDIG" not in (REPO / ".env.example").read_text()
-
-
 def test_compose_heeft_init_zodat_stoppen_meteen_gaat():
     """Als PID 1 negeert Python SIGTERM zonder handler voor de kernel; dan wacht
     docker 10 s en volgt SIGKILL, midden in een schrijfactie."""
@@ -591,8 +458,8 @@ def test_dockerignore_houdt_administratie_en_geheimen_uit_het_image():
                   "**/*.db-wal", "**/.env", "**/.env.*", "tests/", "**/__pycache__/",
                   "**/.pytest_cache/", "**/test-results/", "**/.git"]:
         assert nodig in regels, nodig
-    # De add-on en de losse Dockerfile kopiëren deze mappen; die moeten erin blijven.
-    for weg in ["app", "app/", "rootfs", "zelfstandig", "*"]:
+    # De Dockerfile kopieert deze mappen; die moeten erin blijven.
+    for weg in ["app", "app/", "zelfstandig", "*"]:
         assert weg not in regels, weg
 
 
@@ -663,32 +530,13 @@ def test_start_als_gewone_gebruiker_slaat_chown_over(tmp_path):
     assert "python3 main.py" in uit.stdout
 
 
-def test_losse_dockerfile_zet_zelfstandig_en_de_data_map():
+def test_losse_dockerfile_zet_de_data_map():
     tekst = (ADDON_DIR / "Dockerfile.standalone").read_text()
     assert tekst.startswith("#") and "\nFROM python:3.12-alpine3.20\n" in tekst
-    assert "ZELFSTANDIG=1" in tekst
     assert "DATA_DIR=/data" in tekst
     assert "TZ=Europe/Amsterdam" in tekst
     # Zonder bashio: die bestaat alleen in het basisimage van Home Assistant.
     assert "with-contenv" not in tekst and "bashio::" not in tekst
-
-
-def test_losse_dockerfile_installeert_wat_de_add_on_installeert():
-    """Zelfde pakketten, anders draait de PDF of de miniatuur ergens anders anders."""
-    def pakketten(pad):
-        tekst = pad.read_text()
-        blok = tekst.split("apk add --no-cache", 1)[1].split("&&", 1)[0]
-        return set(blok.replace("\\", " ").split())
-    los = pakketten(ADDON_DIR / "Dockerfile.standalone")
-    assert pakketten(ADDON_DIR / "Dockerfile") <= los
-    assert los - pakketten(ADDON_DIR / "Dockerfile") == {"su-exec"}
-
-
-def test_add_on_zet_zelfstandig_nergens():
-    """Met ZELFSTANDIG in de add-on zou de zijbalk ineens een inlog vragen."""
-    for pad in [ADDON_DIR / "Dockerfile", ADDON_DIR / "config.yaml",
-                ADDON_DIR / "rootfs/usr/bin/facturen-app"]:
-        assert "ZELFSTANDIG" not in pad.read_text(), pad
 
 
 def test_startscripts_zijn_uitvoerbaar_sh():
@@ -696,12 +544,6 @@ def test_startscripts_zijn_uitvoerbaar_sh():
         tekst = (ADDON_DIR / "zelfstandig" / naam).read_text()
         assert tekst.startswith("#!/bin/sh\n")
         assert "su-exec" in tekst
-
-
-def test_versie_klopt_met_config_yaml():
-    config = yaml.safe_load((ADDON_DIR / "config.yaml").read_text())
-    tekst = (APP_DIR / "main.py").read_text()
-    assert f'os.environ.get("ADDON_VERSION") or "{config["version"]}"' in tekst
 
 
 # --- De bonnenlezer als eigen container ---------------------------------------

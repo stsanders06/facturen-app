@@ -4,14 +4,6 @@ import pytest
 from conftest import facturen, TEST_GEBRUIKER, TEST_WACHTWOORD
 
 # Zo doet een verzoek zich voor als komend uit de zijbalk van Home Assistant.
-VIA_SIDEBAR = {
-    "HTTP_X_INGRESS_PATH": "/api/hassio_ingress/abc123",
-    # De header alleen is niet genoeg: het verzoek moet ook van de Supervisor
-    # komen, anders kan iedereen de inlog met een zelfverzonnen header omzeilen.
-    "REMOTE_ADDR": "172.30.32.2",
-}
-
-
 def test_zonder_inlog_kom_je_op_het_inlogscherm(uitgelogde_client):
     antwoord = uitgelogde_client.get("/")
     assert antwoord.status_code == 302
@@ -20,11 +12,6 @@ def test_zonder_inlog_kom_je_op_het_inlogscherm(uitgelogde_client):
 
 def test_ingelogd_kom_je_gewoon_binnen(client):
     assert client.get("/").status_code == 200
-
-
-def test_via_de_zijbalk_hoef_je_niet_in_te_loggen(uitgelogde_client):
-    """Daar zit de login van Home Assistant al voor; twee keer inloggen is onzin."""
-    assert uitgelogde_client.get("/", environ_overrides=VIA_SIDEBAR).status_code == 200
 
 
 def test_inloggen_met_het_juiste_wachtwoord(uitgelogde_client):

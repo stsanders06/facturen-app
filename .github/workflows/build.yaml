@@ -9,126 +9,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Build ${{ matrix.arch }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch:
-          - aarch64
-          - amd64
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      # De add-on heeft bewust geen 'image' in config.yaml, zodat de Supervisor
-      # hem lokaal bouwt bij installatie. De builder wil wel een naam voor de
-      # test-tag; die geven we hier mee. Met --test wordt er niets gepusht.
-      - name: Test build voor ${{ matrix.arch }}
-        uses: home-assistant/builder@master
-        with:
-          args: |
-            --test \
-            --${{ matrix.arch }} \
-            --target /data/facturen_app \
-            --docker-hub local \
-            --image "{arch}-addon-facturen-app"
-
-  smoke-test:
-    name: Smoke test (amd64)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Bouw het amd64 image
-        run: |
-          docker build \
-            --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.12-alpine3.20 \
-            --tag facturen-app:test \
-            ./facturen_app
-
-      # Draait de container zoals de Supervisor dat doet: /data gemount met
-      # options.json erin, en controleert of de webinterface antwoordt.
-      - name: Start de add-on en controleer de webinterface
-        run: |
-          mkdir -p /tmp/addon-data
-          echo '{"log_level": "debug"}' > /tmp/addon-data/options.json
-          # De Ingress-header telt alleen mee als het verzoek uit het netwerk van
-          # Home Assistant komt. In deze test komt curl van de Docker-brug, dus dat
-          # netwerk geven we hier mee; in Home Assistant zelf blijft de standaard
-          # (172.30.32.0/23) gelden en is dit niet gezet.
-          docker run -d --name facturen-test \
-            -v /tmp/addon-data:/data \
-            -p 8099:8099 \
-            -e INGRESS_NETWERK=172.16.0.0/12 \
-            facturen-app:test
-
-          # Wachten tot de app antwoordt. Dat doen we via de Ingress-header, want
-          # poort 8099 zit achter een inlog en stuurt zonder account door naar het
-          # instelscherm; daar valt niet aan te zien of de app echt draait.
-          for i in $(seq 1 30); do
-            if curl -fsS -H "X-Ingress-Path: /api/hassio_ingress/xyz" \
-                 http://localhost:8099/ > /tmp/ingress.html; then
-              echo "Webinterface antwoordt na ${i}s"
-              break
-            fi
-            if [ "$i" -eq 30 ]; then
-              echo "::error::Add-on antwoordde niet binnen 30 seconden"
-              docker logs facturen-test
-              exit 1
-            fi
-            sleep 1
-          done
-
-          grep -q "Rekeningen" /tmp/ingress.html \
-            || { echo "::error::Onverwachte pagina-inhoud"; cat /tmp/ingress.html; exit 1; }
-
-          # Ingress: links moeten het doorgegeven pad-prefix krijgen
-          grep -q 'href="/api/hassio_ingress/xyz/nieuw"' /tmp/ingress.html \
-            || { echo "::error::Ingress-prefix ontbreekt in de links"; exit 1; }
-          echo "Ingress-prefix correct toegepast"
-
-          # Poort 8099 hoort dicht te zitten zolang er geen account is: wie daar
-          # binnenkomt moet eerst een gebruikersnaam en wachtwoord kiezen.
-          curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' \
-            http://localhost:8099/ > /tmp/direct.txt
-          grep -qE '^302 .*/instellen$' /tmp/direct.txt \
-            || { echo "::error::Poort 8099 vraagt niet om in te loggen"; \
-                 cat /tmp/direct.txt; exit 1; }
-
-          curl -fsS http://localhost:8099/instellen > /tmp/instellen.html
-          grep -q "Kies je inloggegevens" /tmp/instellen.html \
-            || { echo "::error::Instelscherm ontbreekt"; cat /tmp/instellen.html; exit 1; }
-          echo "Inlog op poort 8099 werkt"
-
-          # En de header alleen mag de inlog niet openbreken: hij telt pas als het
-          # verzoek uit het netwerk van Home Assistant komt. Dit was een gat waarmee
-          # iedereen op het netwerk zonder wachtwoord binnenkwam.
-          docker rm -f facturen-test >/dev/null
-          docker run -d --name facturen-test \
-            -v /tmp/addon-data:/data -p 8099:8099 facturen-app:test
-          for i in $(seq 1 30); do
-            curl -sS -o /dev/null http://localhost:8099/instellen && break
-            sleep 1
-          done
-          curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' \
-            -H "X-Ingress-Path: /api/hassio_ingress/xyz" \
-            http://localhost:8099/ > /tmp/nagemaakt.txt
-          grep -qE '^302 .*/instellen$' /tmp/nagemaakt.txt \
-            || { echo "::error::Een nagemaakte Ingress-header komt langs de inlog"; \
-                 cat /tmp/nagemaakt.txt; exit 1; }
-          echo "Nagemaakte Ingress-header wordt geweigerd"
-
-          docker logs facturen-test
-
-      - name: Ruim op
-        if: always()
-        run: docker rm -f facturen-test || true
-
   zelfstandig:
-    name: Zelfstandig (docker compose)
+    name: Docker compose
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -139,15 +21,7 @@ jobs:
         run: |
           cp .env.example .env
           mkdir -p data
-          # Zelfs met INGRESS_NETWERK op het hele Docker-bereik mag een
-          # Ingress-header als losse container niet langs de inlog.
-          cat > /tmp/ingress-poging.yml <<'YAML'
-          services:
-            facturen:
-              environment:
-                INGRESS_NETWERK: 172.16.0.0/12
-          YAML
-          docker compose -f docker-compose.yml -f /tmp/ingress-poging.yml up -d --build
+          docker compose up -d --build
           for i in $(seq 1 30); do
             curl -sS -o /dev/null http://localhost:8099/instellen && break
             if [ "$i" -eq 30 ]; then
@@ -168,6 +42,7 @@ jobs:
 
           curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' \
             -H "X-Ingress-Path: /api/hassio_ingress/xyz" $B/ > /tmp/nagemaakt.txt
+          # Een oude Home Assistant-kop betekent niets meer: geen toegang, geen ander pad.
           grep -qE '^302 http://localhost:8099/instellen$' /tmp/nagemaakt.txt \
             || fout "Een Ingress-header komt langs de inlog of verandert het pad: $(cat /tmp/nagemaakt.txt)"
 
@@ -205,7 +80,7 @@ jobs:
             || fout "De app draait niet als gebruiker 1000"
           docker compose logs
 
-      - name: Controleer healthcheck, volume, stoppen en ZELFSTANDIG
+      - name: Controleer healthcheck, volume, stoppen en schakelaars
         run: |
           fout() { echo "::error::$1"; docker compose logs; exit 1; }
 
@@ -225,18 +100,18 @@ jobs:
             | grep -q '"/data"' || fout "Het image heeft geen VOLUME /data"
 
           # Alleen 1/0 en duidelijke woorden; al het andere start niet.
-          if docker compose run --rm -T -e ZELFSTANDIG=misschien facturen > /tmp/onzin.txt 2>&1; then
-            fout "ZELFSTANDIG=misschien startte toch"
+          if docker compose run --rm -T -e SESSION_COOKIE_SECURE=misschien facturen > /tmp/onzin.txt 2>&1; then
+            fout "SESSION_COOKIE_SECURE=misschien startte toch"
           fi
-          grep -q "begrijp ik niet" /tmp/onzin.txt || fout "Geen uitleg bij ZELFSTANDIG=misschien"
+          grep -q "begrijp ik niet" /tmp/onzin.txt || fout "Geen uitleg bij SESSION_COOKIE_SECURE=misschien"
           if docker compose run --rm -T -e PUID=0 facturen > /tmp/root.txt 2>&1; then
             fout "PUID=0 startte toch"
           fi
           grep -q "als root" /tmp/root.txt || fout "Geen uitleg bij PUID=0"
 
-          # ZELFSTANDIG=yes is ook aan: een vervalste zijbalk-kop vanaf het
-          # Ingress-netwerk van Home Assistant moet naar het inlogscherm.
-          docker compose run --rm -T -e ZELFSTANDIG=yes -e DATA_DIR=/tmp/proef \
+          # Een nagemaakte zijbalk-kop vanaf het oude Ingress-netwerk van Home
+          # Assistant moet gewoon naar het inlogscherm.
+          docker compose run --rm -T -e DATA_DIR=/tmp/proef \
             --entrypoint python3 facturen -c '
           import sys
           sys.path.insert(0, "/opt/app")
@@ -249,7 +124,7 @@ jobs:
               "HTTP_X_INGRESS_PATH": "/api/hassio_ingress/xyz", "REMOTE_ADDR": "172.30.32.5"})
           print(a.status_code, a.headers.get("Location"))
           assert a.status_code == 302 and a.headers["Location"].startswith("/inloggen")
-          ' || fout "ZELFSTANDIG=yes laat een vervalste kop binnen"
+          ' || fout "Een vervalste kop komt binnen"
 
           # Met init: true stopt de app meteen, niet pas na 10 s SIGKILL.
           begin=$(date +%s)

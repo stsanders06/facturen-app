@@ -3,7 +3,7 @@
 Geen pytest-test: hier hoort een draaiende app bij. Zo gebruik je hem:
 
     .venv/bin/pip install playwright && .venv/bin/playwright install chromium
-    INGRESS_NETWERK=127.0.0.0/8 DATA_DIR=/tmp/facturen-demo PORT=8573 \
+    DATA_DIR=/tmp/facturen-demo PORT=8573 \
       .venv/bin/python facturen_app/app/main.py &
     .venv/bin/python facturen_app/tests/handmatig/doorloop.py
 
@@ -16,6 +16,8 @@ De schermafbeeldingen komen in de map "schermen" naast dit bestand te staan.
 """
 import sys
 from playwright.sync_api import sync_playwright
+
+from inlog import log_in
 
 BASIS = "http://127.0.0.1:8573"
 import pathlib
@@ -165,11 +167,9 @@ def main():
         for label, breed, hoog in BREEDTES:
             if alleen and alleen != label:
                 continue
-            # De ingress-header slaat de inlog over; zonder komt elke pagina op
-            # het inlogscherm uit en meet je dat, telkens opnieuw.
             context = browser.new_context(viewport={"width": breed, "height": hoog},
-                                          extra_http_headers={"X-Ingress-Path": "/"},
                                           device_scale_factor=2 if breed <= 430 else 1)
+            log_in(context, BASIS)
             pagina = context.new_page()
             meldingen = []
             pagina.on("console", lambda m: meldingen.append(m) if m.type == "error" else None)
@@ -182,7 +182,7 @@ def main():
                     problemen.append(f"[{breed}] {naam}: status {antwoord.status}")
                     continue
                 if "/inloggen" in pagina.url or "/instellen" in pagina.url:
-                    sys.exit("De app vraagt om in te loggen. Start hem met INGRESS_NETWERK=127.0.0.0/8.")
+                    sys.exit("De app vraagt toch om in te loggen; zie inlog.py.")
                 for fout in pagina.evaluate(METING):
                     problemen.append(f"[{breed}] {naam}: {fout}")
                 for m in meldingen:

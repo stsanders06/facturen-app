@@ -4,7 +4,6 @@ import glob
 import hmac
 import hashlib
 import io
-import ipaddress
 import json
 import logging
 import mimetypes
@@ -16,6 +15,7 @@ import shutil
 import socket
 import sqlite3
 import smtplib
+import ssl
 import queue
 import subprocess
 import tempfile
@@ -49,9 +49,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 # Versie van de app; staat onderaan elke pagina zodat je kunt zien wat er draait.
-# Hoort gelijk te lopen met de version in config.yaml. Draait de app in Home
-# Assistant, dan wint wat de Supervisor zegt dat hij heeft geïnstalleerd.
-VERSIE = os.environ.get("ADDON_VERSION") or "2.11.3"
+VERSIE = "2.12.0"
 
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(__file__), "data"))
 DB_PATH = os.path.join(DATA_DIR, "facturen.db")
@@ -71,11 +69,11 @@ os.makedirs(SCAN_DIR, exist_ok=True)
 
 
 def _activeer_tijdzone():
-    """Zet de procesklok op de tijdzone van Home Assistant, of op Nederland.
+    """Zet de procesklok op de tijdzone uit TZ, of op Nederland.
 
-    `vandaag()` volgt de klok van het proces. In de add-on zet het startscript
-    TZ al; hier nog een keer, zodat een losse start (tests, demo) hetzelfde doet
-    als er niets is gezet."""
+    `vandaag()` volgt de klok van het proces. docker compose zet TZ al; hier
+    nog een keer, zodat een losse start (tests, demo) hetzelfde doet als er
+    niets is gezet."""
     if not os.environ.get("TZ"):
         os.environ["TZ"] = "Europe/Amsterdam"
     if hasattr(time, "tzset"):
@@ -91,7 +89,7 @@ _activeer_tijdzone()
 def actieve_tijdzone():
     """De tijdzone waarin 'vandaag' wordt gerekend.
 
-    Eerst wat Home Assistant of het startscript in TZ zette. Bestaat die naam
+    Eerst wat docker compose of het startscript in TZ zette. Bestaat die naam
     niet, dan Nederland: liever een uur verschil dan een datum van gisteren."""
     naam = os.environ.get("TZ") or "Europe/Amsterdam"
     try:
@@ -129,11 +127,9 @@ def _secret_key():
     return sleutel
 
 
-# Schakelaars uit de omgeving (ZELFSTANDIG, SESSION_COOKIE_SECURE). Alleen deze
-# woorden tellen. Eerder gaf alles wat niet 1/ja/true was stil de add-on-modus,
-# ook "yes" of "on": dan stond Ingress aan en kon een andere container in
-# 172.30.32.0/23 met een zelfgemaakte header zonder wachtwoord binnenkomen.
-# Een tikfout hoort de app niet stil te openen; die stopt hem met een uitleg.
+# Schakelaars uit de omgeving (SESSION_COOKIE_SECURE). Alleen deze woorden
+# tellen. Een tikfout hoort een beveiliging niet stil uit te zetten; die stopt
+# de app met een uitleg.
 SCHAKELAAR_AAN = frozenset({"1", "ja", "j", "true", "yes", "y", "on", "aan"})
 SCHAKELAAR_UIT = frozenset({"", "0", "nee", "n", "false", "no", "off", "uit"})
 
@@ -157,33 +153,10 @@ def schakelaar(naam):
     )
 
 
-# Losse container (docker compose, Dockerfile.standalone) in plaats van de add-on.
-# Wat er dan anders is staat bij IngressMiddleware en INGRESS_NETWERKEN.
-ZELFSTANDIG = schakelaar("ZELFSTANDIG")
-
-
-class IngressMiddleware:
-    """Home Assistant Ingress serveert de app onder een dynamisch pad. De
-    X-Ingress-Path header vertelt welk pad dat is, zodat url_for() links
-    genereert die binnen het HA-paneel blijven werken."""
-
-    def __init__(self, wsgi_app):
-        self.wsgi_app = wsgi_app
-
-    def __call__(self, environ, start_response):
-        ingress_path = environ.get("HTTP_X_INGRESS_PATH")
-        # Zonder Home Assistant komt deze header nooit van Ingress. Wie hem toch
-        # meestuurt zou alle links naar een verzonnen pad laten wijzen.
-        if ingress_path and not ZELFSTANDIG:
-            environ["SCRIPT_NAME"] = ingress_path.rstrip("/")
-        return self.wsgi_app(environ, start_response)
-
-
 app = Flask(__name__)
 app.secret_key = _secret_key()
-app.wsgi_app = IngressMiddleware(app.wsgi_app)
 
-# Zonder grens kan één upload de opslag van Home Assistant volschrijven. Een logo is
+# Zonder grens kan één upload de SD-kaart van de Pi volschrijven. Een logo is
 # hooguit een paar honderd kilobyte, maar een foto van een telefoon is zo vijf megabyte
 # en je kunt er meerdere tegelijk kiezen; vandaar deze grens voor het geheel.
 # Scans vanaf de iPhone mogen samen meer zijn; die ruimere grens geldt alleen
@@ -225,7 +198,7 @@ BIJLAGE_MIMES = {
 
 # De bonnenlezer in de buurcontainer. Leeg betekent: geen herkenning, en dan
 # werkt alles zoals vóór 2.2.0. Het adres staat in docker-compose.yml en wijst
-# naar het interne netwerk; in Home Assistant is er geen lezer en blijft dit leeg.
+# naar het interne netwerk van compose.
 BON_OCR_URL = os.environ.get("BON_OCR_URL", "").strip()
 # Gemeten op een Pi 5: een bon van 2 MB kostte 10 tot 22 seconden. Dertig bleek
 # te krap, want dan valt een trage bon net buiten de boot en krijg je een lege
@@ -335,8 +308,8 @@ def soort_bijlage(ext):
 
 def csrf_token():
     """Kenmerk dat meegaat met elk formulier, zodat de app opdrachten van andere
-    websites herkent en weigert. Poort 8099 heeft geen wachtwoord, dus zonder dit
-    kan elke site die je bezoekt in de achtergrond iets laten verwijderen."""
+    websites herkent en weigert. Zonder dit kan elke site die je bezoekt terwijl
+    je ingelogd bent, op de achtergrond iets laten verwijderen."""
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(32)
     return session["csrf_token"]
@@ -677,8 +650,7 @@ def controleer_csrf():
         return None
     # Zonder inlog hoort de opdracht niet binnen te komen. De inlogcontrole
     # stuurt je naar het scherm; een kale 400 zegt niet wat je moet doen.
-    if (not via_ingress() and request.endpoint not in OPEN_PAGINAS
-            and not ingelogde_gebruiker()):
+    if request.endpoint not in OPEN_PAGINAS and not ingelogde_gebruiker():
         return None
     verwacht = session.get("csrf_token")
     gekregen = request.form.get("csrf_token", "")
@@ -703,28 +675,6 @@ WACHTTIJD_MINUTEN = 15
 # Per afzender: hoeveel keer het misging en wanneer voor het laatst. Staat in het
 # geheugen en niet in de database: bij een herstart mag dit gerust weg zijn.
 MISLUKTE_POGINGEN = {}
-
-# Waar een Ingress-verzoek vandaan mag komen. Home Assistant zet zijn add-ons in
-# 172.30.32.0/23 en de Supervisor praat van daaruit met deze app. Voor het draaien op
-# je eigen machine kun je hier iets anders zetten (zie CLAUDE.md); standaard staat er
-# alleen het netwerk van Home Assistant, zodat een willekeurige bezoeker op poort 8099
-# de inlog niet met een zelfverzonnen header kan overslaan.
-INGRESS_NETWERKEN = [
-    ipaddress.ip_network(stuk.strip())
-    for stuk in os.environ.get("INGRESS_NETWERK", "172.30.32.0/23").split(",")
-    if stuk.strip()
-]
-# Als losse container (docker compose, zonder Home Assistant) is er geen zijbalk en
-# dus nooit een echt Ingress-verzoek. Docker deelt zijn eigen netwerken uit in
-# 172.16.0.0/12; daar kan 172.30.32.0/23 zomaar tussen zitten, en dan zou een
-# andere container met een zelfgemaakte header langs de inlog kunnen. Daarom staat
-# Ingress hier helemaal uit, ook als iemand INGRESS_NETWERK in .env zet.
-if ZELFSTANDIG:
-    INGRESS_NETWERKEN = []
-app.jinja_env.globals["zelfstandig"] = ZELFSTANDIG
-# Waar je inlogt, voor in de meldingen. Bij de add-on is dat poort 8099 naast de
-# zijbalk; als losse container kies je de poort zelf in .env en is er geen zijbalk.
-INLOG_PLEK = "" if ZELFSTANDIG else " op poort 8099"
 
 # Pagina's die je zonder inloggen moet kunnen bereiken, anders kom je er nooit in.
 OPEN_PAGINAS = {"inloggen", "account_instellen", "static", "scans_ontvangen"}
@@ -763,25 +713,6 @@ def ingelogde_gebruiker():
         session.pop("wachtwoord_kenmerk", None)
         return None
     return rij["naam"]
-
-
-def via_ingress():
-    """Of dit verzoek écht via de zijbalk van Home Assistant binnenkomt.
-
-    De X-Ingress-Path-header alleen is geen bewijs: die kan iedereen zelf meesturen.
-    Wie dat deed, kwam op poort 8099 zonder wachtwoord binnen en kon alles lezen en
-    veranderen — precies waar die inlog voor bedoeld is. Daarom telt ook van wélk
-    adres het verzoek komt: Ingress loopt altijd via de Supervisor, en die zit in het
-    interne netwerk van Home Assistant. Een buitenstaander op het gewone netwerk kan
-    de header wel meesturen, maar zijn afzender niet vervalsen zonder al binnen dat
-    netwerk te zitten."""
-    if not request.environ.get("HTTP_X_INGRESS_PATH"):
-        return False
-    try:
-        afzender = ipaddress.ip_address(request.remote_addr or "")
-    except ValueError:
-        return False
-    return any(afzender in netwerk for netwerk in INGRESS_NETWERKEN)
 
 
 def zet_bestandskoppen(antwoord):
@@ -833,8 +764,8 @@ def toon_miniatuur(pad):
 
     De url draagt de versie van het bronbestand mee. Verandert de PDF, dan
     verandert de url en haalt de browser het nieuwe plaatje op. nosniff blijft:
-    het is een png en niets anders. Inline, ook in de zijbalk: een img-tag
-    kan geen download openen."""
+    het is een png en niets anders. Inline: een img-tag kan geen download
+    openen."""
     antwoord = send_file(
         pad, mimetype="image/png", as_attachment=False, max_age=86400,
         conditional=True,
@@ -849,23 +780,11 @@ def toon_bestand(pad, mimetype, download_name):
     antwoord = send_file(
         pad,
         mimetype=mimetype,
-        as_attachment=als_download(),
+        as_attachment=False,
         download_name=veilige_downloadnaam(download_name),
         max_age=0,
     )
     return zet_bestandskoppen(antwoord)
-
-
-def als_download():
-    """Of een PDF of foto naar het toestel moet in plaats van in beeld.
-
-    In de zijbalk van Home Assistant kan een bestand niet in een eigen tabblad open:
-    zo'n venster heeft de cookie van Ingress niet en Home Assistant antwoordt met
-    "401: Unauthorized". In hetzelfde venster tonen is ook niets — de PDF-weergave
-    van iOS laat daar alleen het eerste blad zien. Als download klopt het wel: het
-    toestel opent hem in zijn eigen viewer, met alle bladen, en je lijst blijft
-    gewoon staan. Op poort 8099 is er niets aan de hand en blijft bekijken bekijken."""
-    return via_ingress()
 
 
 def aantal_scans():
@@ -921,14 +840,6 @@ def _wallet_menu():
     return leeg
 
 
-@app.context_processor
-def _nieuw_tabblad():
-    """Of een link een nieuw tabblad mag openen. In de zijbalk niet: dat venster valt
-    buiten Ingress. Zie als_download() voor het hele verhaal."""
-    return {"nieuw_tabblad": Markup("") if via_ingress()
-            else Markup('target="_blank" rel="noopener"')}
-
-
 def heeft_account(conn=None):
     eigen = conn is None
     if eigen:
@@ -957,10 +868,8 @@ def wachttijd_over():
 
 @app.before_request
 def controleer_inlog():
-    """Poort 8099 heeft geen enkele beveiliging van zichzelf; alles wat daar
-    binnenkomt moet dus eerst inloggen. Via de zijbalk van Home Assistant is dat niet
-    nodig, want daar is al ingelogd bij Home Assistant zelf."""
-    if via_ingress() or request.endpoint in OPEN_PAGINAS:
+    """Alles wat binnenkomt moet eerst inloggen, behalve de open pagina's."""
+    if request.endpoint in OPEN_PAGINAS:
         return None
 
     if not heeft_account():
@@ -974,8 +883,7 @@ def controleer_inlog():
 
 @app.route("/instellen", methods=["GET", "POST"])
 def account_instellen():
-    """Eenmalig: de gebruikersnaam en het wachtwoord kiezen waarmee je op poort 8099
-    binnenkomt."""
+    """Eenmalig: de gebruikersnaam en het wachtwoord kiezen waarmee je binnenkomt."""
     if heeft_account():
         return redirect(url_for("inloggen"))
 
@@ -1005,7 +913,7 @@ def account_instellen():
         conn.close()
 
         log_in_als(nieuwe)
-        melding(f"Je account staat klaar. Vanaf nu log je hiermee in{INLOG_PLEK}.")
+        melding("Je account staat klaar. Vanaf nu log je hiermee in.")
         return redirect(url_for("vandaag_pagina"))
 
     return render_template("instellen.html", minimum=WACHTWOORD_MINIMUM)
@@ -1093,59 +1001,39 @@ def uitloggen():
 
 @app.route("/wachtwoord", methods=["POST"])
 def wachtwoord_wijzigen():
-    """Nieuw wachtwoord voor poort 8099.
-
-    Via de zijbalk hoef je het oude niet te kennen: daar ben je al binnen met
-    Home Assistant, en dat is de herstelroute als je het wachtwoord kwijt bent
-    of als iemand anders het op poort 8099 heeft gezet. Op poort 8099 zelf
-    blijft het huidige wachtwoord verplicht."""
+    """Nieuw wachtwoord. Het huidige is altijd nodig: wie alleen even bij een
+    ontgrendelde telefoon kan, hoort je er niet uit te kunnen sluiten. Kwijt?
+    Dan wachtwoord-herstellen op de Pi (DOCKER.md)."""
     nieuw = request.form.get("nieuw", "")
     nogmaals = request.form.get("nogmaals", "")
-    zijbalk = via_ingress()
 
     conn = get_db()
     gebruiker = conn.execute("SELECT * FROM gebruikers ORDER BY id LIMIT 1").fetchone()
-    if gebruiker is None and not zijbalk:
-        conn.close()
-        melding("Er is nog geen account om een wachtwoord van te wijzigen.", "fout")
-        return redirect(url_for("instellingen"))
-
-    if not zijbalk and not check_password_hash(gebruiker["wachtwoord"],
-                                                request.form.get("huidig", "")):
-        conn.close()
-        melding("Je huidige wachtwoord klopt niet.", "fout")
-        return redirect(url_for("instellingen"))
-    if len(nieuw) < WACHTWOORD_MINIMUM:
-        conn.close()
-        melding(f"Kies een wachtwoord van minstens {WACHTWOORD_MINIMUM} tekens.", "fout")
-        return redirect(url_for("instellingen"))
-    if nieuw != nogmaals:
-        conn.close()
-        melding("De twee nieuwe wachtwoorden zijn niet hetzelfde.", "fout")
-        return redirect(url_for("instellingen"))
-
+    fout = None
     if gebruiker is None:
-        naam = request.form.get("naam", "").strip()
-        if not naam:
-            conn.close()
-            melding("Kies een gebruikersnaam.", "fout")
-            return redirect(url_for("instellingen"))
-        conn.execute(
-            "INSERT INTO gebruikers (naam, wachtwoord, aangemaakt) VALUES (?, ?, ?)",
-            (naam, generate_password_hash(nieuw), vandaag().isoformat()),
-        )
-    else:
-        conn.execute("UPDATE gebruikers SET wachtwoord=? WHERE id=?",
-                     (generate_password_hash(nieuw), gebruiker["id"]))
+        fout = "Er is nog geen account om een wachtwoord van te wijzigen."
+    elif not check_password_hash(gebruiker["wachtwoord"], request.form.get("huidig", "")):
+        fout = "Je huidige wachtwoord klopt niet."
+    elif len(nieuw) < WACHTWOORD_MINIMUM:
+        fout = f"Kies een wachtwoord van minstens {WACHTWOORD_MINIMUM} tekens."
+    elif nieuw != nogmaals:
+        fout = "De twee nieuwe wachtwoorden zijn niet hetzelfde."
+    if fout:
+        conn.close()
+        melding(fout, "fout")
+        return redirect(url_for("instellingen"))
+
+    conn.execute("UPDATE gebruikers SET wachtwoord=? WHERE id=?",
+                 (generate_password_hash(nieuw), gebruiker["id"]))
     conn.commit()
-    bijgewerkt = conn.execute("SELECT * FROM gebruikers ORDER BY id LIMIT 1").fetchone()
+    bijgewerkt = conn.execute("SELECT * FROM gebruikers WHERE id=?",
+                              (gebruiker["id"],)).fetchone()
     conn.close()
     # Andere apparaten zijn nu uitgelogd (hun sessie hoort bij het oude
     # wachtwoord). Dit apparaat blijft binnen: wie het net wijzigde is het zelf.
     if (session.get("gebruiker") or "").lower() == bijgewerkt["naam"].lower():
         log_in_als(bijgewerkt)
-    melding("Je wachtwoord is gewijzigd. Vanaf nu log je hiermee in." if ZELFSTANDIG
-            else "Je wachtwoord is gewijzigd. Op poort 8099 log je hiermee in.")
+    melding("Je wachtwoord is gewijzigd. Vanaf nu log je hiermee in.")
     return redirect(url_for("instellingen"))
 
 
@@ -1782,7 +1670,7 @@ def periode_nl(van, tot):
         return filter_datum_nl(van)
     try:
         v_jaar, v_maand, v_dag = str(van).split("-")
-        t_jaar, t_maand, t_dag = str(tot).split("-")
+        t_jaar, t_maand, _ = str(tot).split("-")
     except ValueError:
         return f"{filter_datum_nl(van)} t/m {filter_datum_nl(tot)}"
     if v_jaar == t_jaar and v_maand == t_maand:
@@ -2535,12 +2423,6 @@ def _ontkoppel_inconsistente_dagen(conn):
     rekening, verliest uur_id. Het bedrag blijft: weggooien zou een verstuurde
     rekening stil kleiner maken. Het conflict gaat naar de log en is te zien
     als je die rekening opent. De dag zelf wordt niet verplaatst."""
-    conn.execute(
-        """CREATE TABLE IF NOT EXISTS rekening_waarschuwing (
-               factuur_id INTEGER PRIMARY KEY,
-               tekst TEXT NOT NULL
-           )"""
-    )
     rijen = conn.execute(
         """SELECT id, factuur_id, uur_id, subtotaal FROM regels
            WHERE uur_id IS NOT NULL ORDER BY id"""
@@ -2651,12 +2533,6 @@ def _ontkoppel_inconsistente_bonnen(conn):
     kolommen = {rij["name"] for rij in conn.execute("PRAGMA table_info(regels)")}
     if "inkoop_id" not in kolommen:
         return
-    conn.execute(
-        """CREATE TABLE IF NOT EXISTS rekening_waarschuwing (
-               factuur_id INTEGER PRIMARY KEY,
-               tekst TEXT NOT NULL
-           )"""
-    )
     rijen = conn.execute(
         """SELECT id, factuur_id, inkoop_id, subtotaal FROM regels
            WHERE inkoop_id IS NOT NULL ORDER BY id"""
@@ -3750,8 +3626,6 @@ def instellingen():
     return render_template("instellingen.html", s=get_settings(),
                            bon_lezer=bool(BON_OCR_URL),
                            gebruiker=session.get("gebruiker"),
-                           via_zijbalk=via_ingress(),
-                           heeft_account=heeft_account(),
                            wachtwoord_minimum=WACHTWOORD_MINIMUM,
                            scan_code=scan_code or "",
                            scan_heeft_code=bool((get_settings().get("scan_token_hash") or "").strip()),
@@ -4801,14 +4675,6 @@ def _terug_naar_taken(klus_id):
     return redirect(url_for("klus", klus_id=klus_id, taak=1) + "#taken")
 
 
-def _notitie_of_404(conn, notitie_id):
-    rij = conn.execute("SELECT * FROM notities WHERE id=?", (notitie_id,)).fetchone()
-    if rij is None:
-        conn.close()
-        abort(404)
-    return dict(rij)
-
-
 def _klus_of_404(conn, klus_id):
     rij = conn.execute("SELECT * FROM klussen WHERE id=?", (klus_id,)).fetchone()
     if rij is None:
@@ -5050,7 +4916,7 @@ def taak_vink(klus_id, taak_id):
 @app.route("/klus/<int:klus_id>/taak/<int:taak_id>/tekst", methods=["POST"])
 def taak_tekst(klus_id, taak_id):
     conn = get_db()
-    taak = _taak_of_404(conn, klus_id, taak_id)
+    _taak_of_404(conn, klus_id, taak_id)
     tekst = _taak_tekst_schoon(request.form.get("tekst"))
     if not tekst:
         conn.close()
@@ -5504,8 +5370,7 @@ def bijlage(bijlage_id):
 
     Zelfde route als op de kluspagina: ingelogd zijn is verplicht, en het bestand
     moet in de bijlagenmap staan. Inline, zodat een iPhone hem in het tabblad
-    laat zien in plaats van hem alleen te downloaden. In de zijbalk van Home
-    Assistant blijft het een download, zie als_download()."""
+    laat zien in plaats van hem alleen te downloaden."""
     conn = get_db()
     rij = conn.execute("SELECT * FROM bijlagen WHERE id=?", (bijlage_id,)).fetchone()
     conn.close()
@@ -5702,17 +5567,6 @@ def _logregel(tekst, lengte=80):
     return " ".join(schoon.split())[:lengte]
 
 
-def _sleutelzin(multi):
-    namen = []
-    for sleutel in multi.keys():
-        stuk = _logregel(sleutel, 40)
-        if stuk and stuk not in namen:
-            namen.append(stuk)
-        if len(namen) >= 8:
-            break
-    return ", ".join(namen)
-
-
 def _is_http_link(data):
     """Of dit precies een http(s)-adres is, en dus geen bestand.
 
@@ -5731,18 +5585,6 @@ def _is_http_link(data):
     return lager.startswith("http://") or lager.startswith("https://")
 
 
-def _stuk_uit_bytes(data, naam):
-    return FileStorage(stream=io.BytesIO(data), filename=naam or "")
-
-
-def _bytes_van_veld(waarde):
-    if isinstance(waarde, bytes):
-        return waarde
-    if isinstance(waarde, str):
-        return waarde.encode("utf-8", "surrogateescape")
-    return b""
-
-
 def _bestandsnaam_uit_disposition(waarde):
     if not waarde:
         return ""
@@ -5759,69 +5601,6 @@ def _naam_van_verzoek():
     if naam:
         return naam
     return request.headers.get("X-Filename", "") or ""
-
-
-def _multipart_ruwe_delen(inhoud, grens):
-    """Ruwe delen van een multipart-aanvraag.
-
-    Zonder bestandsnaam maakt de formulier-parser er tekst van en vervangt
-    hij bytes die geen UTF-8 zijn. Een JPEG raakt dan zijn begin kwijt. Hier
-    blijven de bytes zoals ze binnenkwamen."""
-    if not inhoud or not grens:
-        return
-    try:
-        marker = grens.encode("ascii")
-    except UnicodeEncodeError:
-        return
-    scheiding = b"--" + marker
-    for deel in inhoud.split(scheiding):
-        if not deel or deel.startswith(b"--"):
-            continue
-        if deel.startswith(b"\r\n"):
-            deel = deel[2:]
-        elif deel.startswith(b"\n"):
-            deel = deel[1:]
-        if deel.endswith(b"\r\n"):
-            deel = deel[:-2]
-        elif deel.endswith(b"\n"):
-            deel = deel[:-1]
-        kop, sep, data = deel.partition(b"\r\n\r\n")
-        if not sep:
-            kop, sep, data = deel.partition(b"\n\n")
-        if not sep:
-            continue
-        yield kop, data
-
-
-def _naam_uit_deelkop(blob):
-    tekst = blob.decode("utf-8", "replace")
-    for regel in tekst.splitlines():
-        if ":" not in regel:
-            continue
-        naam, _, waarde = regel.partition(":")
-        if naam.strip().lower() == "content-disposition":
-            return _bestandsnaam_uit_disposition(waarde.strip())
-    return ""
-
-
-def _stroom_is_link(opslag):
-    """Of een meegestuurd 'bestand' in werkelijkheid alleen een http-adres is."""
-    stroom = getattr(opslag, "stream", None)
-    if stroom is None:
-        return False
-    plek = stroom.tell() if hasattr(stroom, "tell") else None
-    try:
-        data = stroom.read(2049)
-    except OSError:
-        return False
-    if plek is not None:
-        try:
-            stroom.seek(plek)
-        except OSError:
-            pass
-    if not data or len(data) > 2048:
-        return False
-    return _is_http_link(data)
 
 
 class _JsonTeDiep(Exception):
@@ -5872,38 +5651,6 @@ def _waarde_is_link(waarde):
             for onder in stuk:
                 stapel.append((onder, diepte + 1))
     return False
-
-
-def _uit_ruwe_delen(inhoud, grens, alleen_zonder_naam=False):
-    gevonden = []
-    link = False
-    for kop, data in _multipart_ruwe_delen(inhoud, grens):
-        naam = _naam_uit_deelkop(kop)
-        # Een deel mét bestandsnaam zit al bij de bestanden. Alleen de
-        # tekstvelden ernaast mogen hier nog bij, anders bewaren we ze dubbel.
-        if alleen_zonder_naam and naam:
-            continue
-        if soort_van_scan(data[:32])[0]:
-            gevonden.append(_stuk_uit_bytes(data, naam))
-        elif _is_http_link(data):
-            link = True
-    if gevonden:
-        return gevonden, False
-    return [], link
-
-
-def _uit_formulier():
-    gevonden = []
-    link = False
-    for sleutel, waarde in request.form.items(multi=True):
-        data = _bytes_van_veld(waarde)
-        if soort_van_scan(data[:32])[0]:
-            gevonden.append(_stuk_uit_bytes(data, str(sleutel)))
-        elif _is_http_link(data):
-            link = True
-    if gevonden:
-        return gevonden, False
-    return [], link
 
 
 class _VeldTeGroot(Exception):
@@ -6307,13 +6054,7 @@ def scans_ontvangen():
 
 
 def scan_upload_adres():
-    """Het adres dat de opdracht moet aanroepen, als we het kunnen zien.
-
-    Via de zijbalk kennen we alleen het pad van Ingress, niet het adres van
-    Home Assistant op het netwerk. Daar is een voorbeeld dus eerlijker dan
-    een adres dat vanaf de bank niet werkt."""
-    if via_ingress():
-        return ""
+    """Het adres dat de opdracht op de iPhone moet aanroepen."""
     return request.host_url.rstrip("/") + "/api/scans"
 
 
@@ -7376,22 +7117,6 @@ def scan_token():
     return redirect(url_for("instellingen") + "#iphone-scans")
 
 
-@app.route("/bijlage/<int:bijlage_id>/meesturen", methods=["POST"])
-def bijlage_meesturen(bijlage_id):
-    """Oude knop. Een bon op de rekening gaat altijd mee; dit vinkje doet niets meer.
-
-    De route blijft, zodat een nog open kluspagina geen fout geeft. Het
-    mailscherm is de enige plek waar je een bon alsnog weg kunt laten."""
-    conn = get_db()
-    rij = conn.execute("SELECT * FROM bijlagen WHERE id=?", (bijlage_id,)).fetchone()
-    if rij is None:
-        conn.close()
-        abort(404)
-    klus_id = rij["klus_id"]
-    conn.close()
-    return redirect(url_for("klus", klus_id=klus_id))
-
-
 @app.route("/bijlage/<int:bijlage_id>/verwijder", methods=["POST"])
 def bijlage_verwijder(bijlage_id):
     conn = get_db()
@@ -7676,15 +7401,6 @@ def naar_centen(bedrag):
     except ValueError:
         return 0
     return int((waarde * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
-def _veld(regel, sleutel):
-    """Een veld van een regel uit de database of een dict; None als hij er niet
-    is. Een oude database of een regel uit een test heeft niet elk veld."""
-    try:
-        return regel[sleutel]
-    except (KeyError, IndexError):
-        return None
 
 
 def omschrijving_kleinmateriaal(grens_centen):
@@ -8624,10 +8340,6 @@ AANTAL_VOLGT_DE_DAG = (
     "Het aantal uren volgt de dag en is niet aangepast. "
     "Een korting zet je op een aparte regel."
 )
-
-
-def _zelfde_centen(a, b):
-    return rond_centen(a) == rond_centen(b)
 
 
 def bedragen_uit_de_dag(conn, regels, eigen_factuur_id):
@@ -10898,8 +10610,7 @@ def _mail_pdf(s, ontvanger, onderwerp, tekst, pad, bestandsnaam, extra=None):
                        + ". Vul een adres in zoals klant@example.org.")
 
     try:
-        with smtplib.SMTP(s["smtp_host"], int(s["smtp_port"]), timeout=20) as server:
-            server.starttls()
+        with _mailverbinding(s["smtp_host"], int(s["smtp_port"])) as server:
             if s.get("smtp_user"):
                 server.login(s["smtp_user"], s["smtp_pass"])
             # Een dict: de server nam een deel aan en weigerde de rest. Alleen
@@ -10917,9 +10628,13 @@ def _mail_pdf(s, ontvanger, onderwerp, tekst, pad, bestandsnaam, extra=None):
     except socket.gaierror:
         return False, (f"De server {s['smtp_host']} is niet gevonden. Controleer de "
                        "servernaam onder Instellingen → Mailen.")
+    except ssl.SSLCertVerificationError:
+        return False, (f"De mailserver {s['smtp_host']} kon niet bewijzen dat hij echt "
+                       "is wie hij zegt. Controleer de servernaam onder Instellingen → "
+                       "Mailen; de mail is niet verstuurd.")
     except (socket.timeout, TimeoutError, ConnectionError, OSError) as fout:
         return False, (f"Geen verbinding met {s['smtp_host']} op poort {s['smtp_port']} "
-                       f"({fout}). Gebruik poort 587.")
+                       f"({fout}). Gebruik poort 587 of 465.")
     except smtplib.SMTPException as fout:
         return False, f"De mailserver gaf een fout terug: {fout}"
 
@@ -10931,6 +10646,25 @@ def _mail_pdf(s, ontvanger, onderwerp, tekst, pad, bestandsnaam, extra=None):
             )
 
     return True, ""
+
+
+def _mailverbinding(host, poort):
+    """Een versleutelde verbinding met de mailserver, met controle van het certificaat.
+
+    starttls() zonder context controleert in Python het certificaat niet: wie
+    tussen de Pi en de mailserver zit, kon zich als de server voordoen en het
+    mailwachtwoord meelezen. Poort 465 begint meteen versleuteld (sommige
+    providers bieden alleen die); de rest begint open en schakelt over."""
+    context = ssl.create_default_context()
+    if poort == 465:
+        return smtplib.SMTP_SSL(host, poort, timeout=20, context=context)
+    server = smtplib.SMTP(host, poort, timeout=20)
+    try:
+        server.starttls(context=context)
+    except BaseException:
+        server.close()
+        raise
+    return server
 
 
 def _eigen_zin(tekst):
@@ -11091,7 +10825,7 @@ def mailinhoud_rekening(factuur, bonnen, eigen_zin=""):
     tekst = (
         f"Beste {factuur['klant_naam']},\n\n"
         f"Hierbij de rekening ({naam}) voor het uitgevoerde werk."
-        + (f" De bonnetjes zitten erbij." if bonnen else "")
+        + (" De bonnetjes zitten erbij." if bonnen else "")
         + f"\n\nMet vriendelijke groet,\n{s.get('naam') or ''}"
     )
     return {
@@ -11191,7 +10925,7 @@ def mailinhoud_herinnering(factuur, betaald, bonnen, eigen_zin=""):
         f"{bedragregel}\n\n"
         "Wellicht is hij aan je aandacht ontsnapt; is hij inmiddels betaald, dan kun je "
         "dit bericht negeren. De rekening zit voor de zekerheid nog een keer bijgevoegd."
-        + (f" De bonnetjes zitten erbij." if bonnen else "")
+        + (" De bonnetjes zitten erbij." if bonnen else "")
         + f"\n\nMet vriendelijke groet,\n{s.get('naam') or ''}"
     )
     return {
@@ -11443,7 +11177,7 @@ def sturen(factuur_id):
 
 @app.route("/factuur/<int:factuur_id>/bekijk")
 def bekijk_pdf(factuur_id):
-    """Toont de rekening in de browser zelf; in de zijbalk wordt het een download."""
+    """Toont de rekening in de browser zelf."""
     try:
         pad, bestandsnaam = _pdf_pad(factuur_id)
     except NotFound:
@@ -11961,8 +11695,6 @@ if __name__ == "__main__":
         format="[%(asctime)s] %(levelname)s: %(message)s",
     )
     poort = int(os.environ.get("PORT", "8099"))
-    logging.info("Modus: %s", "losse container (docker compose), inloggen verplicht"
-                 if ZELFSTANDIG else "Home Assistant add-on")
     try:
         from waitress import serve
 

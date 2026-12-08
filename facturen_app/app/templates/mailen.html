@@ -185,7 +185,7 @@
     {{ inhoud.pdf }}
     {% if wie %} voor {{ wie }}{% endif %}
   </p>
-  <a class="btn btn-outline" href="{{ pdf_url }}" {{ nieuw_tabblad }}>PDF bekijken</a>
+  <a class="btn btn-outline" href="{{ pdf_url }}" target="_blank" rel="noopener">PDF bekijken</a>
   {% else %}
   <p class="hint">Er is nog geen PDF om te bekijken.</p>
   {% endif %}
@@ -249,7 +249,7 @@
          voorbeeld op één lijn met de bonnen eronder. #}
       <span class="vink-plek" aria-hidden="true"></span>
       {% endif %}
-      <a class="bijlage-open" href="{{ pdf_url }}" {{ nieuw_tabblad }} data-soort="pdf"
+      <a class="bijlage-open" href="{{ pdf_url }}" target="_blank" rel="noopener" data-soort="pdf"
          aria-label="{{ document_label }} ({{ inhoud.pdf }}) bekijken">
         {{ voorbeeld(false, pdf_url, inhoud.pdf, mini_document|default(''), mini_wacht|default('')) }}
         <span class="bijlage-tekst">
@@ -269,7 +269,7 @@
                aria-label="{{ bon.naam }} meesturen">
       </label>
       {% endif %}
-      <a class="bijlage-open" href="{{ url_for('bijlage', bijlage_id=bon.id) }}" {{ nieuw_tabblad }}
+      <a class="bijlage-open" href="{{ url_for('bijlage', bijlage_id=bon.id) }}" target="_blank" rel="noopener"
          data-soort="{{ 'foto' if bon.plaatje or bon.soort == 'HEIC' else ('pdf' if bon.soort == 'PDF' else 'bestand') }}"
          data-naam="{{ bon.naam }}"
          aria-label="{{ bon.naam }} bekijken, {{ bon.info }}">

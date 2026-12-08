@@ -1,5 +1,5 @@
 ---
-# De Facturen App als losse container, zonder Home Assistant.
+# De Facturen App met docker compose.
 # Uitleg in het Nederlands: DOCKER.md. Kort:
 #   cp .env.example .env
 #   docker compose up -d --build
@@ -19,9 +19,6 @@ services:
       # poort. Zonder adres luistert de app op alle netwerken van de Pi.
       - "${LUISTER_ADRES:+${LUISTER_ADRES}:}${POORT:-8099}:${POORT:-8099}"
     environment:
-      # Altijd de losse modus, ook als iemand het image anders bouwt: nooit
-      # via .env, zodat een tikfout de inlog niet kan uitzetten.
-      ZELFSTANDIG: "1"
       PORT: ${POORT:-8099}
       TZ: ${TZ:-Europe/Amsterdam}
       LOG_LEVEL: ${LOG_LEVEL:-info}

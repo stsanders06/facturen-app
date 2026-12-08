@@ -141,25 +141,6 @@ def test_een_gewerkte_dag_houdt_de_plek_vast_zonder_melding(post, db, client, ma
     assert 'class="melding' not in gewijzigd.data.decode()
     assert f'action="/uur/{uur_id}/bewerk"' in inhoud
 
-    db.execute(
-        """INSERT INTO inkopen (klus_id, omschrijving, bedrag, toegevoegd)
-           VALUES (?, 'Gamma', 12.5, '2026-08-14')""",
-        (klus_id,),
-    )
-    inkoop_id = db.execute("SELECT id FROM inkopen").fetchone()[0]
-    db.execute(
-        """INSERT INTO bijlagen (klus_id, bestand, naam, toegevoegd, meesturen, inkoop_id)
-           VALUES (?, 'x.jpg', 'bon.jpg', '2026-08-14', 0, ?)""",
-        (klus_id, inkoop_id),
-    )
-    db.commit()
-    bijlage_id = db.execute("SELECT id FROM bijlagen").fetchone()[0]
-    mee = post(f"/bijlage/{bijlage_id}/meesturen", follow_redirects=True)
-    mee_html = mee.data.decode()
-    assert 'class="melding' not in mee_html
-    assert "Gaat mee" not in mee_html
-    assert f'action="/klus/{klus_id}/dag"' in mee_html
-
     factuur_id = maak_factuur(status="verzonden")
     betaald = post(f"/factuur/{factuur_id}/betaald", follow_redirects=True)
     assert 'class="melding' not in betaald.data.decode()

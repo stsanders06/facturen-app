@@ -1,7 +1,6 @@
-# Wat niet in het image hoort. De bouwmap is facturen_app/, voor de add-on én
-# voor Dockerfile.standalone. Zonder dit bestand kwam bijvoorbeeld app/data/
-# (de administratie en secret_key als je de app lokaal draait) leesbaar in het
-# image terecht.
+# Wat niet in het image hoort. De bouwmap is facturen_app/. Zonder dit
+# bestand kwam bijvoorbeeld app/data/ (de administratie en secret_key als je
+# de app lokaal draait) leesbaar in het image terecht.
 
 # Administratie, sessiesleutel en eigen instellingen
 app/data/

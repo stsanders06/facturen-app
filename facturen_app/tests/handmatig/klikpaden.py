@@ -5,6 +5,8 @@ dus een draaiende app op poort 8573 met de demo-administratie erin (demodata.py)
 """
 from playwright.sync_api import sync_playwright
 
+from inlog import log_in
+
 BASIS = "http://127.0.0.1:8573"
 fouten = []
 
@@ -20,6 +22,7 @@ with sync_playwright() as p:
 
     # ---- Laptop ----
     c = b.new_context(viewport={"width": 1280, "height": 900})
+    log_in(c, BASIS)
     pg = c.new_page()
     pg.on("pageerror", lambda e: fouten.append(f"js-fout: {e}"))
 
@@ -96,6 +99,7 @@ with sync_playwright() as p:
     # ---- Telefoon ----
     print("\n== Telefoon (390) ==")
     c = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+    log_in(c, BASIS)
     pg = c.new_page()
     pg.on("pageerror", lambda e: fouten.append(f"js-fout (telefoon): {e}"))
 

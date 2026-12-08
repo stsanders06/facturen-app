@@ -1,9 +1,7 @@
 """Een nieuw wachtwoord zetten als je het kwijt bent.
 
-Bij de add-on is de zijbalk van Home Assistant de herstelroute: daar ben je al
-binnen en is het oude wachtwoord niet nodig. Als losse container is er geen
-zijbalk. Wie op de computer zelf een opdracht kan geven, mag er ook zonder het
-oude wachtwoord in; daarom kan het hier, en niet via de website.
+Wie op de computer zelf een opdracht kan geven, mag er ook zonder het oude
+wachtwoord in; daarom kan het hier, en niet via de website.
 
     docker compose exec facturen wachtwoord-herstellen
 """

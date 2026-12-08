@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.12.0
+
+**Mailen is veiliger.** De app controleert nu of de mailserver echt is wie hij
+zegt. Daarvoor kon iemand op het netwerk zich als je mailserver voordoen en je
+mailwachtwoord meelezen. Lukt die controle niet, dan gaat de mail niet weg en
+zegt de app waarom.
+
+**Poort 465 werkt.** Sommige mailproviders bieden alleen die. Tot nu toe werkte
+alleen 587.
+
+**Een bon van Bauhaus met meer stuks wordt goed gelezen.** Als de scan het
+aantal ("5 *") niet goed opving, kwam er 1 × € 45,00 te staan in plaats van
+5 × € 9,00. Nu rekent de lezer het aantal uit de stukprijs.
+
+**De Home Assistant-versie is weg.** De app draait alleen nog op de Pi met
+docker compose. Alles wat bij de zijbalk van Home Assistant hoorde is eruit.
+Voor jou verandert er niets, behalve dat wachtwoord wijzigen altijd je huidige
+wachtwoord vraagt. Kwijt? Dan `wachtwoord-herstellen` op de Pi.
+
+**De handleiding staat in GEBRUIK.md**, naast DOCKER.md, zonder de stukken over
+Home Assistant. Een paar dingen klopten niet meer en zijn rechtgezet: de knop
+"Meesturen" bij een bon bestaat niet meer, en de bonnenlezer wacht standaard
+90 seconden, niet 30.
+
 ## 2.11.3
 
 **Personeelskorting wordt ook op een vaag gedrukte bon gevonden.** Op een

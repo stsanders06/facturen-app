@@ -160,7 +160,7 @@
 
         {% call menu('Meer voor rekening ' ~ f.naam) %}
           <a class="menu-item" href="{{ url_for('bekijk_pdf', factuur_id=f.id) }}"
-             {{ nieuw_tabblad }}>PDF bekijken</a>
+             target="_blank" rel="noopener">PDF bekijken</a>
           <a class="menu-item" href="{{ url_for('download_pdf', factuur_id=f.id) }}">Downloaden</a>
           <form method="post" action="{{ url_for('kopieer', factuur_id=f.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

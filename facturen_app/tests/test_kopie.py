@@ -16,7 +16,7 @@ class _NepSmtp:
     def __exit__(self, *a):
         return False
 
-    def starttls(self):
+    def starttls(self, context=None):
         pass
 
     def login(self, *a):
@@ -350,3 +350,66 @@ def test_een_oude_database_krijgt_de_kopie_aan(db):
     vers.close()
     assert rij["bcc_aan"] == 1
     assert (rij["bcc_adres"] or "") == ""
+
+
+class _OnthoudVerbinding(_NepSmtp):
+    """Onthoudt hoe de verbinding werd opgezet."""
+    gezien = []
+
+    def __init__(self, host, poort, **k):
+        _OnthoudVerbinding.gezien.append((type(self).__name__, poort, k.get("context")))
+
+    def starttls(self, context=None):
+        _OnthoudVerbinding.gezien.append(("starttls", None, context))
+
+
+class _OnthoudSsl(_OnthoudVerbinding):
+    pass
+
+
+def test_de_mailserver_moet_zijn_certificaat_laten_zien(monkeypatch, db, maak_factuur):
+    """Zonder context controleert starttls het certificaat niet, en kan iemand
+    op het netwerk zich als mailserver voordoen en het wachtwoord meelezen."""
+    _server(db)
+    monkeypatch.setattr(facturen.smtplib, "SMTP", _OnthoudVerbinding)
+    _OnthoudVerbinding.gezien.clear()
+
+    assert facturen.verstuur_email(maak_factuur(email="klant@example.org"))[0]
+
+    _, _, context = _OnthoudVerbinding.gezien[-1]
+    assert _OnthoudVerbinding.gezien[-1][0] == "starttls"
+    assert context.verify_mode == facturen.ssl.CERT_REQUIRED
+    assert context.check_hostname
+
+
+def test_poort_465_begint_meteen_versleuteld(monkeypatch, db, maak_factuur):
+    _server(db)
+    db.execute("UPDATE settings SET smtp_port=465 WHERE id=1")
+    db.commit()
+    monkeypatch.setattr(facturen.smtplib, "SMTP_SSL", _OnthoudSsl)
+    _OnthoudVerbinding.gezien.clear()
+
+    assert facturen.verstuur_email(maak_factuur(email="klant@example.org"))[0]
+
+    soort, poort, context = _OnthoudVerbinding.gezien[0]
+    assert (soort, poort) == ("_OnthoudSsl", 465)
+    assert context.verify_mode == facturen.ssl.CERT_REQUIRED
+    assert len(_OnthoudVerbinding.gezien) == 1
+
+
+def test_een_vals_certificaat_geeft_een_gewone_melding(monkeypatch, db, maak_factuur):
+    class VervalstCertificaat(_NepSmtp):
+        def starttls(self, context=None):
+            raise facturen.ssl.SSLCertVerificationError("certificate verify failed")
+
+        def close(self):
+            pass
+
+    _server(db)
+    monkeypatch.setattr(facturen.smtplib, "SMTP", VervalstCertificaat)
+
+    ok, tekst = facturen.verstuur_email(maak_factuur(email="klant@example.org"))
+
+    assert not ok
+    assert "niet bewijzen" in tekst
+    assert "certificate" not in tekst

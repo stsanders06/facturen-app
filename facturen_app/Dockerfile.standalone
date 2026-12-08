@@ -1,10 +1,8 @@
-# De Facturen App als losse container, zonder Home Assistant (docker compose).
-# De add-on zelf bouwt uit Dockerfile; dit bestand raakt die niet.
+# De Facturen App als container (docker compose).
 #
-# Zelfde Python en Alpine als het basisimage van de add-on
-# (home-assistant/*-base-python:3.12-alpine3.20), zodat reportlab, poppler en
-# de PDF's hetzelfde uitpakken. Het officiële image is er voor arm64 (Raspberry
-# Pi 5) en amd64, en heeft geen bashio of s6 nodig.
+# Python 3.12 op Alpine 3.20: daarmee zijn alle PDF's tot nu toe gemaakt, dus
+# reportlab en poppler pakken ze hetzelfde uit. Het officiële image is er voor
+# arm64 (Raspberry Pi 5) en amd64.
 FROM python:3.12-alpine3.20
 
 ENV LANG=C.UTF-8 \
@@ -14,7 +12,6 @@ ENV LANG=C.UTF-8 \
     PORT=8099 \
     TZ=Europe/Amsterdam \
     LOG_LEVEL=info \
-    ZELFSTANDIG=1 \
     PUID=1000 \
     PGID=1000
 
@@ -22,9 +19,9 @@ WORKDIR /opt/app
 
 COPY app/requirements.txt /opt/app/requirements.txt
 
-# Dezelfde pakketten als de add-on (zie het commentaar in Dockerfile), plus
-# su-exec: de container start als root om de datamap van de juiste eigenaar te
-# voorzien en draait de app daarna als gewone gebruiker.
+# poppler-utils voor de voorbeeldplaatjes van een PDF, plus su-exec: de
+# container start als root om de datamap van de juiste eigenaar te voorzien
+# en draait de app daarna als gewone gebruiker.
 RUN \
     apk add --no-cache \
         ca-certificates \

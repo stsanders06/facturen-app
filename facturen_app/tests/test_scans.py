@@ -17,7 +17,7 @@ import zlib
 from conftest import facturen
 from test_smalle_weergave import css_van, regel_met
 
-# Zoals Home Assistant het stuurt: de header én een afzender uit het interne netwerk.
+# Zoals Home Assistant het stuurde, toen de app nog een add-on was.
 ZIJBALK = {
     "HTTP_X_INGRESS_PATH": "/api/hassio_ingress/abc123",
     "REMOTE_ADDR": "172.30.32.2",
@@ -348,17 +348,13 @@ def test_het_adres_op_de_poort_is_het_adres_van_dit_verzoek(client):
     assert "zet dan eerst de VPN aan" in pagina
 
 
-def test_via_de_zijbalk_leggen_we_het_adres_uit(client):
-    """Ingress kent het adres op het netwerk niet. Een verzonnen host zou de
-    opdracht naar de verkeerde plek sturen. Zonder exact adres is er ook
-    niets om te kopiëren."""
+def test_ook_met_de_oude_zijbalk_kop_staat_het_adres_er_om_te_kopieren(client):
+    """Vroeger liet de zijbalk het adres leeg. Die is weg: het adres staat er altijd."""
     pagina = client.get("/instellingen", environ_overrides=ZIJBALK).data.decode()
-    assert "adres-van-home-assistant" in pagina
-    assert ":8099/api/scans" in pagina
+    assert "adres-van-home-assistant" not in pagina
+    assert "/api/scans</textarea>" in pagina
+    assert 'data-kopieer="scan-adres"' in pagina
     assert "zet dan eerst de VPN aan" in pagina
-    assert 'id="scan-adres"' in pagina
-    assert 'data-kopieer="scan-adres"' not in pagina
-    assert 'value="http://' not in pagina
 
 
 def test_de_uitleg_noemt_de_opdracht_en_het_veld(client):
@@ -390,7 +386,7 @@ def test_de_uitleg_noemt_de_opdracht_en_het_veld(client):
 def test_de_documentatie_noemt_de_koptekst_en_de_grens():
     from pathlib import Path
     wortel = Path(__file__).resolve().parents[1]
-    docs = (wortel / "DOCS.md").read_text()
+    docs = (wortel.parent / "GEBRUIK.md").read_text()
     log = (wortel / "CHANGELOG.md").read_text().split("## 1.41.2", 1)[0]
     for tekst in (docs, log):
         assert "Authorization" in tekst

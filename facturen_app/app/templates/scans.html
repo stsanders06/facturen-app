@@ -118,7 +118,7 @@
 <div class="scan-lijst">
   {% for s in scans %}
   <article class="scan-kaart">
-    <a class="scan-beeld" href="{{ url_for('scan_bestand', scan_id=s.id) }}" {{ nieuw_tabblad }}
+    <a class="scan-beeld" href="{{ url_for('scan_bestand', scan_id=s.id) }}" target="_blank" rel="noopener"
        {% if s.foto %}data-soort="foto" data-naam="{{ s.naam }}"{% endif %}
        title="{{ s.naam }} openen">
       {% if s.miniatuur %}

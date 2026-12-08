@@ -224,8 +224,8 @@ def test_de_klus_heeft_geen_meesturen_knop_meer(post, client, db, klus_id):
     assert "Meesturen met de rekening" not in pagina
     assert f'action="/bijlage/{bijlage_id}/meesturen"' not in pagina
 
-    # Een oude knop die nog ergens openstaat mag de vlag niet meer omzetten.
-    post(f"/bijlage/{bijlage_id}/meesturen")
+    # De route van de oude knop is weg.
+    assert post(f"/bijlage/{bijlage_id}/meesturen").status_code == 404
     assert db.execute("SELECT meesturen FROM bijlagen").fetchone()[0] == 0
 
 

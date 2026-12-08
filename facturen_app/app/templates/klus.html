@@ -1059,7 +1059,7 @@
           {% for b in n.fotos %}
           <figure class="bijlage">
             <div class="bijlage-vak">
-            <a href="{{ url_for('bijlage', bijlage_id=b.id) }}" {{ nieuw_tabblad }}
+            <a href="{{ url_for('bijlage', bijlage_id=b.id) }}" target="_blank" rel="noopener"
                {% if b.soort == 'pdf' %}class="pdf-tegel"{% endif %}
                data-soort="{{ b.soort }}" data-naam="{{ b.naam }}"
                title="{{ b.naam }} openen">
@@ -1257,7 +1257,7 @@
           {% for b in i.bestanden %}
           <figure class="bijlage">
             <div class="bijlage-vak">
-            <a href="{{ url_for('bijlage', bijlage_id=b.id) }}" {{ nieuw_tabblad }}
+            <a href="{{ url_for('bijlage', bijlage_id=b.id) }}" target="_blank" rel="noopener"
                {% if b.soort == 'pdf' %}class="pdf-tegel"{% endif %}
                data-soort="{{ b.soort }}" data-naam="{{ b.naam }}"
                title="{{ b.naam }} openen">

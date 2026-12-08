@@ -4,66 +4,29 @@ Simpele rekeningen-app voor losse klussen. Geen BTW-administratie, geen KvK-kopp
 materiaalkosten + arbeidsloon optellen, PDF maken en versturen. Vooraf een prijs
 afgeven kan ook, met een offerte.
 
-## Installatie
+Installeren, bijwerken en back-ups staan in [DOCKER.md](DOCKER.md).
 
-1. Ga naar **Instellingen → Add-ons → Add-on Store**.
-2. Klik rechtsboven op de drie puntjes → **Repositories**.
-3. Voeg toe: `https://github.com/stsanders06/facturen-app`
-4. De add-on **Facturen App** verschijnt in de store. Klik erop en kies **Installeren**.
-   De eerste keer duurt dit een paar minuten, omdat het image lokaal gebouwd wordt.
-5. Zet **Start on boot** en **Watchdog** aan als je dat wilt, en klik **Starten**.
-6. Open de app op **`http://<ip-van-home-assistant>:8099`** in je browser. Zet daarnaast
-   **Show in sidebar** aan als je hem ook vanuit het zijmenu van Home Assistant wilt
-   openen; beide werken tegelijk.
+## Inloggen
 
-## Configuratie
-
-De add-on heeft één optie:
-
-| Optie | Standaard | Betekenis |
-| --- | --- | --- |
-| `log_level` | `info` | Hoeveel detail er in het add-on log komt. Gebruik `debug` bij problemen. |
-
-De app-instellingen zelf (bedrijfsnaam, IBAN, logo, SMTP) staan niet
-in de add-on configuratie maar in de app onder **Instellingen**. Dat scheelt herstarten
-bij elke wijziging.
-
-### De app openen
-
-Er zijn twee manieren, die allebei standaard aanstaan:
-
-- **In je browser:** `http://<ip-van-home-assistant>:8099`. Handig om te bookmarken op je
-  telefoon of laptop, en je hoeft niet eerst in Home Assistant in te loggen.
-- **In de zijbalk van Home Assistant:** zet **Show in sidebar** aan bij de add-on.
-
-### Inloggen
-
-De eerste keer dat je de app op poort 8099 opent, vraagt hij je een **gebruikersnaam en
-wachtwoord** te kiezen. Daarmee log je voortaan in. Vink je "Onthoud me op dit apparaat"
-aan, dan blijf je dertig dagen ingelogd; laat je het uit, dan ben je eruit zodra je de
-browser afsluit. Na vijf mislukte pogingen op rij gaat de deur een kwartier dicht, zodat
+De eerste keer dat je de app opent, vraagt hij je een **gebruikersnaam en wachtwoord**
+te kiezen. Daarmee log je voortaan in. Vink je "Onthoud me op dit apparaat" aan, dan
+blijf je dertig dagen ingelogd; laat je het uit, dan ben je eruit zodra je de browser
+afsluit. Na vijf mislukte pogingen op rij gaat de deur een kwartier dicht, zodat
 niemand in je netwerk rustig wachtwoorden kan blijven proberen.
 
-Via de **zijbalk van Home Assistant** hoef je hier niet mee in te loggen: daar zit de
-login van Home Assistant zelf al voor, en twee keer inloggen is onnodig gedoe.
+Je wachtwoord wijzigen of uitloggen doe je onder **Instellingen → Inloggen**. Ben je
+het kwijt, zie dan [Problemen oplossen](#problemen-oplossen).
 
-Je wachtwoord wijzigen of uitloggen doe je onder **Instellingen → Inloggen**. Ben je het
-wachtwoord kwijt, dan open je de app via de zijbalk en stel je daar een nieuw in — daar
-kom je immers zonder dit wachtwoord binnen.
+Zet de app niet open naar internet. Van buitenaf gebruik je de VPN.
 
-Ook mét inlog geldt: zet poort 8099 niet open naar internet. Wil je hem helemaal dicht,
-maak dan het poortveld leeg onder **Configuratie → Netwerk**; dan werkt alleen de zijbalk
-van Home Assistant nog.
-
-Het mailwachtwoord staat leesbaar in de database in `/data`, want de app moet ermee
+Het mailwachtwoord staat leesbaar in de database in `data`, want de app moet ermee
 kunnen inloggen bij je mailserver. Gebruik daarom een **app-specifiek wachtwoord** en
 niet je gewone wachtwoord: zo'n wachtwoord kun je later intrekken zonder dat je verder
 iets kwijtraakt.
 
 ## Eerste gebruik
 
-1. Open je de app op poort 8099, kies dan eerst een gebruikersnaam en wachtwoord; zie
-   [Inloggen](#inloggen) hieronder.
+1. Kies eerst een gebruikersnaam en wachtwoord; zie [Inloggen](#inloggen) hierboven.
 2. Ga naar **Instellingen** in de app: vul naam, adres en IBAN in. Upload je logo.
 3. Voor automatisch mailen: vul de SMTP-gegevens in. Voor Gmail gebruik je een
    [app-wachtwoord](https://myaccount.google.com/apppasswords), niet je normale
@@ -246,11 +209,10 @@ Een HEIC-foto van een iPhone wordt wel bewaard, maar de app kan er geen voorbeel
 tonen en hem niet op de rekening tekenen. Gebruik daarvoor JPG of PNG. Op de iPhone:
 Instellingen → Camera → Formaten → Meest compatibel.
 
-Bij elk bestand staat een knop **Meesturen**. Zet die aan bij een bon die de klant moet
-zien: zodra je de uren van deze klus op een rekening zet en die rekening mailt, gaat het
-bestand als bijlage mee. Wat je niet aanvinkt, blijft alleen voor jezelf.
+Een bon die op de rekening staat, gaat als bijlage mee met de mail. Op het mailscherm
+kun je hem nog weglaten. De rest blijft alleen voor jezelf.
 
-De bestanden staan in `/data` en gaan mee in een Home Assistant back-up. Verwijder je de
+De bestanden staan in `data` en gaan mee in de nachtelijke back-up. Verwijder je de
 klus, dan gaan ze mee.
 
 ### Scans vanaf de iPhone
@@ -258,8 +220,8 @@ klus, dan gaan ze mee.
 Het bestandskeuzescherm van Safari heeft geen «Scan documenten». In de Opdrachten-app
 maak je daarom een opdracht «Naar Facturen» die in het deelpaneel staat («Toon in
 deelpaneel»). Die stuurt elke scan apart naar
-`http://<adres-van-home-assistant>:8099/api/scans`. Ingress of een adres op internet
-is daar niet voor nodig: thuis is het het adres op je eigen netwerk, en onderweg
+`http://192.168.1.70:8099/api/scans` (het adres staat ook onder Instellingen). Een
+adres op internet is daar niet voor nodig: thuis is het het adres op je eigen netwerk, en onderweg
 hetzelfde adres zodra de VPN aanstaat.
 
 Zet bij Ontvang pdf’s, bestanden, afbeeldingen en URL’s aan. Notities stuurt het
@@ -312,45 +274,35 @@ klussen, zijn offertes en zijn rekeningen, elk met de knoppen die daarbij horen.
 Alle data (database, PDF's, logo, bijlagen en scans) staat in de map `data`. Die
 overleeft updates en herstarts.
 
-Draait de app los met docker compose, dan maakt `backup.py` elke nacht een
-back-up terwijl de app gewoon doorwerkt, en haalt je Mac de archieven op als
-tweede kopie. Hoe je dat aanzet en terugzet staat in DOCKER.md, hoofdstuk 4.
-
-In Home Assistant neemt een back-up van Home Assistant de data mee, mits je bij
-het maken van de back-up de add-on aanvinkt.
+`backup.py` maakt elke nacht een back-up terwijl de app gewoon doorwerkt, en je
+Mac haalt de archieven op als tweede kopie. Hoe je dat aanzet en terugzet staat in
+DOCKER.md, hoofdstuk 3.
 
 ## Problemen oplossen
 
-**De add-on start niet.** Zet `log_level` op `debug`, herstart en kijk bij het
-**Log** tabblad wat er misgaat.
+**De app start niet.** Kijk op de Pi in de log:
+`docker compose logs --tail 50 facturen`. Zet `LOG_LEVEL=debug` in `.env` voor meer
+detail.
 
 **Mailen lukt niet.** De app zegt zelf wat er misgaat — server niet gevonden, wachtwoord
 geweigerd, afzender niet toegestaan — in de gele balk bovenaan. Controleer host, poort
-(gebruik 587, niet 465) en of je een app-wachtwoord gebruikt in plaats van je gewone
+(587 of 465) en of je een app-wachtwoord gebruikt in plaats van je gewone
 wachtwoord. Voor iCloud is de server `smtp.mail.me.com` en moet het afzenderadres bij je
 iCloud-account horen.
 
-**Ik ben mijn wachtwoord kwijt.** Open de app via de zijbalk van Home Assistant; daar
-kom je binnen zonder dit wachtwoord. Ga naar **Instellingen → Inloggen** en kies een
-nieuw wachtwoord. Het oude heb je niet nodig. Op poort 8099 zelf wel: daar vraag je
-het huidige wachtwoord, anders kan iemand op je thuisnetwerk het zomaar vervangen.
-Een nagemaakte zijbalk-header vanaf dat netwerk telt niet als de zijbalk.
+**Ik ben mijn wachtwoord kwijt.** Op de Pi, in de map van de app:
+`docker compose exec facturen wachtwoord-herstellen`. Zie DOCKER.md.
 
 **"Deze opdracht kwam niet van de app zelf."** Je hebt een pagina gebruikt die al heel
-lang openstond, of de add-on is tussendoor herstart. Ververs de pagina en probeer het
+lang openstond, of de app is tussendoor herstart. Ververs de pagina en probeer het
 opnieuw. Hetzelfde gebeurde als je wisselde tussen deze app en Mijn Overzicht: die
 draaien op dezelfde computer en de browser houdt hun cookies niet uit elkaar. Vanaf
 1.41.1 heeft deze app een eigen sessie. Na het bijwerken log je één keer opnieuw in.
 
 **De pagina laadt niet in je browser.** Typ het adres voluit inclusief `http://` en met
-een schuine streep aan het eind: `http://192.168.1.50:8099/`. Browsers maken een
-ingetypt adres tegenwoordig vaak automatisch `https://`, en daar luistert de add-on niet
-op — je krijgt dan een lege pagina zonder duidelijke foutmelding. Werkt het daarna nog
-steeds niet, controleer dan of poort `8099` is ingevuld onder **Configuratie → Netwerk**
-en stop en start de add-on daarna (alleen opslaan is niet genoeg).
-
-**De pagina laadt niet in de sidebar.** Herstart de add-on; Ingress heeft een draaiende
-add-on nodig.
+een schuine streep aan het eind: `http://192.168.1.70:8099/`. Browsers maken een
+ingetypt adres tegenwoordig vaak automatisch `https://`, en daar luistert de app niet
+op — je krijgt dan een lege pagina zonder duidelijke foutmelding.
 
 ## Belangrijk
 

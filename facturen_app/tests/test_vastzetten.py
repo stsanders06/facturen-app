@@ -664,7 +664,7 @@ def test_uitgevinkte_bon_gaat_niet_mee(monkeypatch, post, db):
     assert "bonnetjes" not in opgevangen["tekst"]
 
 
-# ---------- P1.12 wachtwoord via de zijbalk ----------
+# ---------- P1.12 wachtwoord en de oude zijbalk ----------
 
 def _zet_wachtwoord_terug(db):
     db.execute(
@@ -674,21 +674,31 @@ def _zet_wachtwoord_terug(db):
     db.commit()
 
 
-def test_via_de_zijbalk_wijzig_je_het_wachtwoord_zonder_het_oude(uitgelogde_client, db):
-    # Niet follow_redirects: de Ingress-header blijft dan aan de volgende
-    # aanvraag hangen en de testclient loopt vast in een omleiding.
-    antwoord = uitgelogde_client.post("/wachtwoord", data={
-        "csrf_token": "test-token",
-        "nieuw": "herstel-wachtwoord",
-        "nogmaals": "herstel-wachtwoord",
-    }, environ_overrides=ECHTE_ZIJBALK)
+def test_de_oude_zijbalk_kop_wijzigt_het_wachtwoord_niet(uitgelogde_client, db):
+    """Tot 2.12.0 kon dat zonder het oude wachtwoord. Nu is er geen zijbalk."""
     try:
-        assert antwoord.status_code == 302
-        assert "inloggen" not in antwoord.headers["Location"]
+        antwoord = uitgelogde_client.post("/wachtwoord", data={
+            "csrf_token": "test-token",
+            "nieuw": "herstel-wachtwoord",
+            "nogmaals": "herstel-wachtwoord",
+        }, environ_overrides=ECHTE_ZIJBALK)
+        assert antwoord.headers["Location"].startswith("/inloggen")
         hash = db.execute(
             "SELECT wachtwoord FROM gebruikers WHERE naam=?", (TEST_GEBRUIKER,)
         ).fetchone()[0]
-        assert facturen.check_password_hash(hash, "herstel-wachtwoord")
+        assert facturen.check_password_hash(hash, TEST_WACHTWOORD)
+    finally:
+        _zet_wachtwoord_terug(db)
+
+
+def test_ingelogd_is_het_oude_wachtwoord_altijd_nodig(post, db):
+    try:
+        post("/wachtwoord", {"nieuw": "herstel-wachtwoord", "nogmaals": "herstel-wachtwoord"},
+             environ_overrides=ECHTE_ZIJBALK)
+        hash = db.execute(
+            "SELECT wachtwoord FROM gebruikers WHERE naam=?", (TEST_GEBRUIKER,)
+        ).fetchone()[0]
+        assert facturen.check_password_hash(hash, TEST_WACHTWOORD)
     finally:
         _zet_wachtwoord_terug(db)
 
@@ -705,17 +715,10 @@ def test_een_nagemaakte_zijbalk_wijzigt_het_wachtwoord_niet(uitgelogde_client, d
     assert facturen.check_password_hash(hash, TEST_WACHTWOORD)
 
 
-def test_het_instellingenscherm_via_de_zijbalk_vraagt_niet_om_het_oude_wachtwoord(
-        uitgelogde_client):
-    pagina = uitgelogde_client.get(
-        "/instellingen", environ_overrides=ECHTE_ZIJBALK
-    ).data.decode()
-    assert 'name="nieuw"' in pagina
-    assert 'name="huidig"' not in pagina
-
-
-def test_op_poort_8099_blijft_het_huidige_wachtwoord_verplicht(client):
+def test_het_instellingenscherm_vraagt_altijd_het_huidige_wachtwoord(client):
     assert 'name="huidig"' in client.get("/instellingen").data.decode()
+    assert 'name="huidig"' in client.get(
+        "/instellingen", environ_overrides=ECHTE_ZIJBALK).data.decode()
 
 
 # ---------- P1.13 tijdzone ----------
@@ -726,16 +729,16 @@ def test_de_klok_valt_terug_op_amsterdam(monkeypatch):
 
 
 def test_vandaag_volgt_de_gezette_tijdzone_niet_utc(monkeypatch):
-    """Nummering en 'te laat' lezen vandaag(). Die hoort de klok van Home
-    Assistant te volgen, ook als de container zelf op UTC staat."""
+    """Nummering en 'te laat' lezen vandaag(). Die hoort TZ te volgen, ook als
+    de container zelf op UTC staat."""
     monkeypatch.setenv("TZ", "Pacific/Kiritimati")
     assert facturen.vandaag() == datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
 
 
-def test_het_startscript_zet_amsterdam_als_home_assistant_geen_tz_meegeeft():
-    script = (ROOT / "facturen_app/rootfs/usr/bin/facturen-app").read_text()
-    assert 'export TZ="Europe/Amsterdam"' in script
-    assert "tzdata" in (ROOT / "facturen_app/Dockerfile").read_text()
+def test_het_image_zet_amsterdam_als_er_geen_tz_wordt_meegegeven():
+    dockerfile = (ROOT / "facturen_app/Dockerfile.standalone").read_text()
+    assert "TZ=Europe/Amsterdam" in dockerfile
+    assert "tzdata" in dockerfile
 
 
 def test_het_rekeningnummer_gebruikt_het_jaar_van_vandaag(monkeypatch, db):

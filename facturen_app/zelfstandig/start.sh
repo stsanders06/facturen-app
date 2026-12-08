@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start de Facturen App als losse container (zonder Home Assistant).
+# Start de Facturen App in de container.
 set -eu
 
 # Dezelfde standaarden als in Dockerfile.standalone, voor wie zonder compose start.
@@ -21,8 +21,7 @@ for naam in PUID PGID; do
 done
 
 # Docker maakt ./data zelf aan als die er nog niet is, en dan is root de
-# eigenaar. Een gekopieerde administratie uit Home Assistant heeft ook vaak
-# root als eigenaar. De app draait als PUID:PGID (standaard 1000, de eerste
+# eigenaar. Een gekopieerde administratie heeft ook vaak root als eigenaar. De app draait als PUID:PGID (standaard 1000, de eerste
 # gebruiker op een Raspberry Pi), dus die moet erin kunnen schrijven. Alleen
 # wat nog niet klopt wordt aangepast, zodat een herstart snel blijft.
 # -h: een symlink zelf, niet het bestand waar hij naar wijst.

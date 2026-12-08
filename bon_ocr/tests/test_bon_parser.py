@@ -255,6 +255,24 @@ def test_het_sterretje_van_bauhaus_is_een_maalteken():
     assert uit["regels"][0]["regelbedrag"] == 23.16
 
 
+def test_een_stukprijs_zonder_aantal_geeft_toch_het_aantal():
+    """Echte Bauhaus-bon: de OCR liet '5 *' van '5 * 9,00 EUR/ST' vallen."""
+    uit = lees_bon("BAUHAUS\n"
+                   "5916 PR Venlo\n"
+                   "Leverdatum = Factuurdatum\n"
+                   "9,00 EUR/ST\n"
+                   "EAN: 8711615149467 )\n"
+                   "DOUPL16X14X240   45,001\n"
+                   "EAN: 8711615175923 )\n"
+                   "DOUGLAS CONSTR.LAT   14,001\n"
+                   "totaal in EUR   59,00\n"
+                   "MAESTRO   59,00\n"
+                   "Datum   06/12/2026\n")
+    assert [(r["aantal"], r["stukprijs"], r["regelbedrag"]) for r in uit["regels"]] == [
+        (5, 9.0, 45.0), (1, 14.0, 14.0)]
+    assert "regels" not in uit["onzeker"]
+
+
 def test_een_vervolgregel_zonder_bedrag_hoort_bij_de_omschrijving():
     uit = lees_bon("Action\n"
                    "02-10-2026\n"

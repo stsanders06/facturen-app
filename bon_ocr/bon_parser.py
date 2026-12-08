@@ -547,6 +547,14 @@ def _bonregels(regels, start, eind):
             hangende_tekst = None
             continue
 
+        if len(bedragen) == 1 and not heeft_woorden and not hangende_tekst:
+            # Bauhaus zet '5 * 9,00 EUR/ST' boven het artikel. Op een echte bon
+            # (6-12-2026) liet de OCR '5 *' vallen en bleef alleen '9,00' over;
+            # het artikel kwam er dan uit als 1 x 45,00. De stukprijs alleen is
+            # genoeg: het bedrag eronder gedeeld erdoor is het aantal.
+            hangend_aantal = (None, bedragen[0])
+            continue
+
         if bedragen and heeft_woorden:
             tekst = re.sub(r"\s+(" + BEDRAG + r")\s*[A-Z0-9]?$", "", regel).strip()
             bedrag = bedragen[-1]
@@ -554,8 +562,12 @@ def _bonregels(regels, start, eind):
             voorop = re.match(r"^(\d{1,3})\s+(.*)", tekst)
             if voorop:
                 aantal, tekst = int(voorop.group(1)), voorop.group(2)
-            if hangend_aantal and abs(hangend_aantal[0] * hangend_aantal[1] - bedrag) < 0.011:
-                aantal = hangend_aantal[0]
+            if hangend_aantal:
+                stuks, prijs = hangend_aantal
+                if stuks is None and prijs > 0:
+                    stuks = round(bedrag / prijs)
+                if stuks and abs(stuks * prijs - bedrag) < 0.011:
+                    aantal = stuks
             hangend_aantal = None
             gevonden.append({"omschrijving": tekst, "aantal": aantal,
                              "stukprijs": round(bedrag / aantal, 2),

@@ -1,13 +1,14 @@
 # Facturen App — werkafspraken
 
-Home Assistant add-on: een simpele rekeningen- en offerte-app voor losse klussen.
+Een simpele rekeningen- en offerte-app voor losse klussen, met docker compose op een
+Raspberry Pi (`ssh stonesanders@192.168.1.70`, de app staat in `~/facturen-app`).
 Flask + SQLite + reportlab, alles in `facturen_app/app/main.py` en de templates ernaast.
 Geen build-stap, geen frontend-framework: server-side Jinja met CSS in de templates zelf.
 
 Daarnaast `bon_ocr/`: een tweede container die een gescande bon leest (RapidOCR +
 een regelparser) zodat 'Scan als bon' voorgevuld klaarstaat. Draait alleen bij
-docker compose, niet in Home Assistant, en is nooit vanaf het netwerk bereikbaar.
-Zie DOCKER.md, hoofdstuk 5.
+docker compose en is nooit vanaf het netwerk bereikbaar.
+Zie DOCKER.md, hoofdstuk 4.
 
 ## Draaien en testen
 
@@ -50,24 +51,12 @@ De app lokaal starten met een eigen datamap, zodat je niet in `/data` schrijft:
 DATA_DIR=/tmp/facturen-demo PORT=8573 .venv/bin/python facturen_app/app/main.py
 ```
 
-Op die poort vraagt de app om in te loggen. Wil je dat overslaan tijdens het testen,
-dan heb je twee dingen nodig: de header die Home Assistant Ingress meestuurt, én
-`INGRESS_NETWERK` op je eigen adres. **De header alleen is expres niet genoeg** — dat
-was een gat waarmee iedereen op het netwerk zonder wachtwoord binnenkwam, dus de app
-kijkt sinds 1.16.0 ook of het verzoek uit het netwerk van Home Assistant komt.
-
-```bash
-INGRESS_NETWERK=127.0.0.0/8 DATA_DIR=/tmp/facturen-demo PORT=8573 \
-  .venv/bin/python facturen_app/app/main.py
-curl -H "X-Ingress-Path: /" http://127.0.0.1:8573/
-```
-
-Voor het testen in een browser kun je de app achter een klein WSGI-laagje hangen dat
-die header voor elk verzoek zet. Gebruik `"/"` als waarde: waar genoeg om de inlog over
-te slaan, leeg genoeg om de URLs normaal te houden.
-
-Zet `INGRESS_NETWERK` nooit in `config.yaml` of in een script dat meegaat naar Home
-Assistant: daar hoort alleen het standaardnetwerk te gelden.
+De app vraagt altijd om in te loggen; er is geen manier om dat over te slaan.
+Tot 2.12.0 kon dat met de kop van Home Assistant (`X-Ingress-Path`), maar die
+add-on is weg en de kop betekent niets meer. Zet hem niet terug: een kop die de
+inlog overslaat, is een kop die iedereen op het netwerk kan meesturen. Met curl
+of Playwright log je gewoon in; `facturen_app/tests/handmatig/inlog.py` doet dat
+voor een Playwright-context, en maakt op een lege datamap eerst het account.
 
 ## Afspraken
 
@@ -82,7 +71,7 @@ Assistant: daar hoort alleen het standaardnetwerk te gelden.
   commentaar houden.
 - **Meldingen aan de gebruiker zijn gewone taal.** "De mailserver weigert je
   gebruikersnaam of wachtwoord", niet "SMTP authentication failed".
-- **Elke wijziging krijgt tests.** Er staan er nu 1674.
+- **Elke wijziging krijgt tests.** Er staan er nu 1543.
 
 ### Taken horen bij de klus
 
@@ -281,11 +270,9 @@ uitgesteld:
 
 ## Uitbrengen
 
-`config.yaml` en de constante `VERSIE` in `main.py` horen hetzelfde versienummer te
-hebben. Zet in `CHANGELOG.md` wat er voor de gebruiker verandert — in gewone
+Het versienummer staat alleen in de constante `VERSIE` in `main.py`. Zet in `CHANGELOG.md` wat er voor de gebruiker verandert — in gewone
 taal, niet in technische termen.
 
-**De app draait niet meer in Home Assistant, maar los met docker compose op een
-eigen Pi.** De CI test bij een push naar `main` alleen of het bouwt; er komt
-niets vanzelf op de Pi. Bijwerken doe je op de Pi zelf, zie DOCKER.md hoofdstuk 3
+**De app draait met docker compose op een eigen Pi.** De CI test bij een push naar `main` alleen of het bouwt; er komt
+niets vanzelf op de Pi. Bijwerken doe je op de Pi zelf, zie DOCKER.md hoofdstuk 2
 (back-up, dan `git pull && docker compose up -d --build`).

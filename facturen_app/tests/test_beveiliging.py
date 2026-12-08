@@ -8,7 +8,8 @@ import pytest
 
 from conftest import facturen, TEST_GEBRUIKER, TEST_WACHTWOORD
 
-# Zoals Home Assistant het stuurt: de header én een afzender uit het interne netwerk.
+# Zoals Home Assistant het stuurde, toen de app nog een add-on was: de header én een
+# afzender uit het interne netwerk. Sinds 2.12.0 geeft ook dit geen toegang meer.
 ECHTE_ZIJBALK = {
     "HTTP_X_INGRESS_PATH": "/api/hassio_ingress/abc123",
     "REMOTE_ADDR": "172.30.32.2",
@@ -42,8 +43,11 @@ def test_de_sessiecookie_deelt_niet_de_naam_met_een_andere_app(app):
     assert not any(koek.split("=", 1)[0] == "session" for koek in koekjes)
 
 
-def test_de_echte_zijbalk_komt_er_nog_gewoon_in(uitgelogde_client):
-    assert uitgelogde_client.get("/", environ_overrides=ECHTE_ZIJBALK).status_code == 200
+def test_ook_de_oude_zijbalk_kop_geeft_geen_toegang(uitgelogde_client):
+    """Er is geen Home Assistant meer; wie de kop meestuurt, logt gewoon in."""
+    antwoord = uitgelogde_client.get("/", environ_overrides=ECHTE_ZIJBALK)
+    assert antwoord.status_code == 302
+    assert antwoord.headers["Location"].startswith("/inloggen")
 
 
 def test_een_post_zonder_inlog_gaat_naar_het_inlogscherm(uitgelogde_client, db):

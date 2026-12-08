@@ -2,7 +2,7 @@
 
 Geen pytest: er hoort een draaiende app bij. Voorbeeld:
 
-    INGRESS_NETWERK=127.0.0.0/8 DATA_DIR=/tmp/facturen-wallet PORT=8585 \
+    DATA_DIR=/tmp/facturen-wallet PORT=8585 \
       .venv/bin/python facturen_app/app/main.py
     .venv/bin/python facturen_app/tests/handmatig/wallet_matrix.py
 
@@ -15,6 +15,8 @@ import shutil
 import sys
 
 from playwright.sync_api import sync_playwright
+
+from inlog import log_in
 
 BASIS = "http://127.0.0.1:8585"
 PAGINAS = [
@@ -82,7 +84,7 @@ def main():
                         viewport={"width": breedte, "height": hoogte},
                         color_scheme=schema,
                     )
-                    ctx.set_extra_http_headers({"X-Ingress-Path": "/"})
+                    log_in(ctx, BASIS)
                     page = ctx.new_page()
                     page.set_default_timeout(12000)
                     js = []

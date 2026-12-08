@@ -298,7 +298,7 @@
         </form>
         {% endif %}
         <a class="btn btn-text" href="{{ url_for('bekijk_offerte', offerte_id=o.id) }}"
-           {{ nieuw_tabblad }}>PDF</a>
+           target="_blank" rel="noopener">PDF</a>
       </div>
     </div>
     {% endfor %}
@@ -347,7 +347,7 @@
         {% endif %}
         <a class="btn btn-text" href="{{ url_for('betalingen', factuur_id=f.id) }}">Betalingen</a>
         <a class="btn btn-text" href="{{ url_for('bekijk_pdf', factuur_id=f.id) }}"
-           {{ nieuw_tabblad }}>PDF</a>
+           target="_blank" rel="noopener">PDF</a>
       </div>
     </div>
     {% endfor %}
